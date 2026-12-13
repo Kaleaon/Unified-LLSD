@@ -132,4 +132,22 @@ public struct LLSDSerialize {
         }
         return .undefined
     }
+
+    // --- Auto-detect Parse ---
+    public static func parse(_ data: Data) -> LLSD {
+        guard !data.isEmpty else { return .undefined }
+        if let str = String(data: data, encoding: .utf8) {
+            let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.hasPrefix("<? llsd/binary ?>") {
+                return fromBinary(data)
+            }
+            if trimmed.hasPrefix("<?xml") || trimmed.hasPrefix("<llsd") {
+                return fromXML(trimmed)
+            }
+            if trimmed.hasPrefix("<? llsd/notation ?>") {
+                return fromNotation(trimmed)
+            }
+        }
+        return fromBinary(data)
+    }
 }
