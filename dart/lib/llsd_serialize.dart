@@ -396,8 +396,8 @@ class _XmlState {
         content = xml.substring(pos, closePos);
         pos = closePos + closeTag.length;
       } else {
-        content = xml.substring(pos);
         pos = xml.length;
+        return LLSD.undefined;
       }
     }
 
@@ -406,7 +406,11 @@ class _XmlState {
         final t = content.trim().toLowerCase();
         return LLSD.boolVal(t == 'true' || t == '1' || t == 't');
       case 'integer':
-        return LLSD.intVal(int.tryParse(content.trim()) ?? 0);
+        final t = content.trim();
+        if (t.isEmpty) return LLSD.intVal(0);
+        final parsedInt = int.tryParse(t);
+        if (parsedInt == null) return LLSD.undefined;
+        return LLSD.intVal(parsedInt);
       case 'real':
         final t = content.trim().toLowerCase();
         if (t == 'nan') return LLSD.realVal(double.nan);
