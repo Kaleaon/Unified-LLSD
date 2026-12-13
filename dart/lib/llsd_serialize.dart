@@ -11,6 +11,16 @@ class LLSDSerialize {
   static const String notationHeader = "<? llsd/notation ?>\n";
   static const String xmlHeader = "<?xml version=\"1.0\" ?>\n";
 
+  static final RegExp _xmlBooleanRegExp = RegExp(r'^<boolean\s*>(.*?)</boolean>', dotAll: true);
+  static final RegExp _xmlIntegerRegExp = RegExp(r'^<integer\s*>(.*?)</integer>', dotAll: true);
+  static final RegExp _xmlRealRegExp = RegExp(r'^<real\s*>(.*?)</real>', dotAll: true);
+  static final RegExp _xmlStringRegExp = RegExp(r'^<string\s*>(.*?)</string>', dotAll: true);
+  static final RegExp _xmlUuidRegExp = RegExp(r'^<uuid\s*>(.*?)</uuid>', dotAll: true);
+  static final RegExp _xmlDateRegExp = RegExp(r'^<date\s*>(.*?)</date>', dotAll: true);
+  static final RegExp _xmlUriRegExp = RegExp(r'^<uri\s*>(.*?)</uri>', dotAll: true);
+  static final RegExp _xmlBinaryRegExp = RegExp(r'^<binary(?:\s+encoding="([^"]*)")?\s*>(.*?)</binary>', dotAll: true);
+  static final RegExp _xmlKeyRegExp = RegExp(r'^<key\s*>(.*?)</key>', dotAll: true);
+
   // --- XML ---
   static String toXML(LLSD sd, {bool withDeclaration = false}) {
     final sb = StringBuffer();
@@ -104,50 +114,52 @@ class LLSDSerialize {
 
     if (clean.startsWith('<undef/>') || clean.startsWith('<undef />')) return LLSD.undefined;
 
-    final boolMatch = RegExp(r'^<boolean\s*>(.*?)</boolean>', dotAll: true).firstMatch(clean);
+    final boolMatch = _xmlBooleanRegExp.firstMatch(clean);
     if (boolMatch != null) {
       final v = boolMatch.group(1)!.trim().toLowerCase();
       return LLSD.boolVal(v == 'true' || v == '1' || v == 't');
     }
 
-    final intMatch = RegExp(r'^<integer\s*>(.*?)</integer>', dotAll: true).firstMatch(clean);
+    final intMatch = _xmlIntegerRegExp.firstMatch(clean);
     if (intMatch != null) {
-      return LLSD.intVal(int.parse(intMatch.group(1)!.trim()));
+      final parsed = int.tryParse(intMatch.group(1)!.trim());
+      return parsed != null ? LLSD.intVal(parsed) : LLSD.undefined;
     }
 
-    final realMatch = RegExp(r'^<real\s*>(.*?)</real>', dotAll: true).firstMatch(clean);
+    final realMatch = _xmlRealRegExp.firstMatch(clean);
     if (realMatch != null) {
       final v = realMatch.group(1)!.trim().toLowerCase();
       if (v == 'nan') return LLSD.realVal(double.nan);
       if (v == 'inf' || v == '+inf' || v == 'infinity') return LLSD.realVal(double.infinity);
       if (v == '-inf' || v == '-infinity') return LLSD.realVal(double.negativeInfinity);
-      return LLSD.realVal(double.parse(v));
+      final parsed = double.tryParse(v);
+      return parsed != null ? LLSD.realVal(parsed) : LLSD.undefined;
     }
 
     if (clean.startsWith('<string/>') || clean.startsWith('<string />')) return LLSD.stringVal('');
-    final strMatch = RegExp(r'^<string\s*>(.*?)</string>', dotAll: true).firstMatch(clean);
+    final strMatch = _xmlStringRegExp.firstMatch(clean);
     if (strMatch != null) {
       return LLSD.stringVal(_xmlUnescape(strMatch.group(1)!));
     }
 
     if (clean.startsWith('<uuid/>') || clean.startsWith('<uuid />')) return LLSD.uuidVal(LLUUID.nullUuid);
-    final uuidMatch = RegExp(r'^<uuid\s*>(.*?)</uuid>', dotAll: true).firstMatch(clean);
+    final uuidMatch = _xmlUuidRegExp.firstMatch(clean);
     if (uuidMatch != null) {
       return LLSD.uuidVal(LLUUID.fromString(uuidMatch.group(1)!.trim()));
     }
 
-    final dateMatch = RegExp(r'^<date\s*>(.*?)</date>', dotAll: true).firstMatch(clean);
+    final dateMatch = _xmlDateRegExp.firstMatch(clean);
     if (dateMatch != null) {
       return LLSD.dateVal(LLDate.fromISOString(dateMatch.group(1)!.trim()));
     }
 
-    final uriMatch = RegExp(r'^<uri\s*>(.*?)</uri>', dotAll: true).firstMatch(clean);
+    final uriMatch = _xmlUriRegExp.firstMatch(clean);
     if (uriMatch != null) {
       return LLSD.uriVal(LLURI(_xmlUnescape(uriMatch.group(1)!.trim())));
     }
 
     if (clean.startsWith('<binary/>') || clean.startsWith('<binary />')) return LLSD.binaryVal(Uint8List(0));
-    final binMatch = RegExp(r'^<binary(?:\s+encoding="([^"]*)")?\s*>(.*?)</binary>', dotAll: true).firstMatch(clean);
+    final binMatch = _xmlBinaryRegExp.firstMatch(clean);
     if (binMatch != null) {
       final encoding = (binMatch.group(1) ?? 'base64').toLowerCase();
       final content = binMatch.group(2)!.trim();
@@ -167,7 +179,7 @@ class LLSDSerialize {
       final map = <String, LLSD>{};
       var inner = clean.substring(5, clean.lastIndexOf('</map>')).trim();
       while (inner.isNotEmpty) {
-        final keyMatch = RegExp(r'^<key\s*>(.*?)</key>', dotAll: true).firstMatch(inner);
+        final keyMatch = _xmlKeyRegExp.firstMatch(inner);
         if (keyMatch == null) break;
         final key = _xmlUnescape(keyMatch.group(1)!);
         inner = inner.substring(keyMatch.group(0)!.length).trim();

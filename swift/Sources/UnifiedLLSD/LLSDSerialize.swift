@@ -314,14 +314,38 @@ public struct LLSDSerialize {
         }
     }
 
+    private static func loadInt32BE(_ data: Data, at offset: Int) -> Int32 {
+        return data.subdata(in: offset..<(offset + 4)).withUnsafeBytes { ptr -> Int32 in
+            var val: Int32 = 0
+            memcpy(&val, ptr.baseAddress!, 4)
+            return val
+        }.bigEndian
+    }
+
+    private static func loadUInt64BE(_ data: Data, at offset: Int) -> UInt64 {
+        return data.subdata(in: offset..<(offset + 8)).withUnsafeBytes { ptr -> UInt64 in
+            var val: UInt64 = 0
+            memcpy(&val, ptr.baseAddress!, 8)
+            return val
+        }.bigEndian
+    }
+
+    private static func loadUInt64LE(_ data: Data, at offset: Int) -> UInt64 {
+        return data.subdata(in: offset..<(offset + 8)).withUnsafeBytes { ptr -> UInt64 in
+            var val: UInt64 = 0
+            memcpy(&val, ptr.baseAddress!, 8)
+            return val
+        }.littleEndian
+    }
+
     public static func fromBinary(_ data: Data) -> LLSD {
         guard !data.isEmpty else { return .undefined }
         var offset = 0
         if data.count >= 2 && data[0] == 60 && data[1] == 63 { // '<?'
             for i in 0..<data.count {
                 if data[i] == 10 { // '\n'
-                    offset = i + 1;
-                    break;
+                    offset = i + 1
+                    break
                 }
             }
         }
@@ -349,18 +373,18 @@ public struct LLSDSerialize {
             return ReadResult(value: .boolean(false), offset: pos)
         case 105: // 'i'
             guard pos + 4 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
-            let be32 = data.subdata(in: pos..<pos+4).withUnsafeBytes { $0.load(as: Int32.self) }.bigEndian
+            let be32 = loadInt32BE(data, at: pos)
             return ReadResult(value: .integer(Int64(be32)), offset: pos + 4)
         case 114: // 'r'
             guard pos + 8 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
-            let be64 = data.subdata(in: pos..<pos+8).withUnsafeBytes { $0.load(as: UInt64.self) }.bigEndian
+            let be64 = loadUInt64BE(data, at: pos)
             let doubleVal = Double(bitPattern: be64)
             return ReadResult(value: .real(doubleVal), offset: pos + 8)
         case 115: // 's'
             guard pos + 4 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
-            let len32 = Int(data.subdata(in: pos..<pos+4).withUnsafeBytes { $0.load(as: Int32.self) }.bigEndian)
+            let len32 = Int(loadInt32BE(data, at: pos))
             pos += 4
-            guard pos + len32 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+            guard len32 >= 0 && pos + len32 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
             let strData = data.subdata(in: pos..<pos+len32)
             let str = String(data: strData, encoding: .utf8) ?? ""
             return ReadResult(value: .string(str), offset: pos + len32)
@@ -370,28 +394,29 @@ public struct LLSDSerialize {
             return ReadResult(value: .uuid(LLUUID(bytes: bytes)), offset: pos + 16)
         case 100: // 'd'
             guard pos + 8 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
-            let le64 = data.subdata(in: pos..<pos+8).withUnsafeBytes { $0.load(as: UInt64.self) }.littleEndian
+            let le64 = loadUInt64LE(data, at: pos)
             let doubleVal = Double(bitPattern: le64)
             return ReadResult(value: .date(LLDate(secondsSinceEpoch: doubleVal)), offset: pos + 8)
         case 108: // 'l'
             guard pos + 4 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
-            let len32 = Int(data.subdata(in: pos..<pos+4).withUnsafeBytes { $0.load(as: Int32.self) }.bigEndian)
+            let len32 = Int(loadInt32BE(data, at: pos))
             pos += 4
-            guard pos + len32 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+            guard len32 >= 0 && pos + len32 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
             let strData = data.subdata(in: pos..<pos+len32)
             let str = String(data: strData, encoding: .utf8) ?? ""
             return ReadResult(value: .uri(LLURI(uriString: str)), offset: pos + len32)
         case 98: // 'b'
             guard pos + 4 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
-            let len32 = Int(data.subdata(in: pos..<pos+4).withUnsafeBytes { $0.load(as: Int32.self) }.bigEndian)
+            let len32 = Int(loadInt32BE(data, at: pos))
             pos += 4
-            guard pos + len32 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+            guard len32 >= 0 && pos + len32 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
             let binData = data.subdata(in: pos..<pos+len32)
             return ReadResult(value: .binary(binData), offset: pos + len32)
         case 123: // '{'
             guard pos + 4 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
-            let count = Int(data.subdata(in: pos..<pos+4).withUnsafeBytes { $0.load(as: Int32.self) }.bigEndian)
+            let count = Int(loadInt32BE(data, at: pos))
             pos += 4
+            guard count >= 0 else { return ReadResult(value: .undefined, offset: data.count) }
             var map = [String: LLSD]()
             for _ in 0..<count {
                 guard pos < data.count else { break }
@@ -399,9 +424,9 @@ public struct LLSDSerialize {
                 pos += 1
                 guard kTag == 107 else { return ReadResult(value: .undefined, offset: data.count) } // 'k'
                 guard pos + 4 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
-                let kLen = Int(data.subdata(in: pos..<pos+4).withUnsafeBytes { $0.load(as: Int32.self) }.bigEndian)
+                let kLen = Int(loadInt32BE(data, at: pos))
                 pos += 4
-                guard pos + kLen <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+                guard kLen >= 0 && pos + kLen <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
                 let keyStr = String(data: data.subdata(in: pos..<pos+kLen), encoding: .utf8) ?? ""
                 pos += kLen
 
@@ -415,8 +440,9 @@ public struct LLSDSerialize {
             return ReadResult(value: .map(map), offset: pos)
         case 91: // '['
             guard pos + 4 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
-            let count = Int(data.subdata(in: pos..<pos+4).withUnsafeBytes { $0.load(as: Int32.self) }.bigEndian)
+            let count = Int(loadInt32BE(data, at: pos))
             pos += 4
+            guard count >= 0 else { return ReadResult(value: .undefined, offset: data.count) }
             var arr = [LLSD]()
             for _ in 0..<count {
                 let valRes = readBinaryValue(data, offset: pos)
