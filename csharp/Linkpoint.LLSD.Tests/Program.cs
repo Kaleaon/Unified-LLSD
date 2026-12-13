@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using System.Threading.Tasks;
 
 namespace Linkpoint.LLSD.Tests {
 public class FactAttribute : Attribute {}
@@ -15,7 +16,8 @@ public static class Program {
 
     var testClasses =
         new Type[] { typeof(LLSDCodecTests), typeof(LLSDConformanceTests),
-                     typeof(NetworkTests) };
+                     typeof(NetworkTests), typeof(CapabilityClientTests),
+                     typeof(BuildToolControllerTests) };
 
     foreach (var type in testClasses) {
       var instance = Activator.CreateInstance(type);
@@ -26,7 +28,10 @@ public static class Program {
       foreach (var method in methods) {
         try {
           Console.Write($"[RUNNING] {type.Name}.{method.Name}... ");
-          method.Invoke(instance, null);
+          var result = method.Invoke(instance, null);
+          if (result is Task task) {
+            task.GetAwaiter().GetResult();
+          }
           Console.WriteLine("PASSED");
           passed++;
         } catch (TargetInvocationException ex) {

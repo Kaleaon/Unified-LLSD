@@ -47,7 +47,6 @@ public static class Assert {
     throw new Exception(
         $"Assert.ThrowsAsync failed. Expected {typeof(TException).Name} but no exception was thrown.");
   }
-
   public static void Equal<T>(T expected, T actual, string? message = null) {
     if (expected is byte[] expBytes && actual is byte[] actBytes) {
       if (!expBytes.SequenceEqual(actBytes)) {
@@ -89,6 +88,20 @@ public static class Assert {
     if (collection.Any()) {
       throw new Exception("Assert.Empty failed. Collection is not empty.");
     }
+  }
+
+  public static T Throws<T>(Action action)
+      where T : Exception {
+    try {
+      action();
+    } catch (T ex) {
+      return ex;
+    } catch (Exception ex) {
+      throw new Exception(
+          $"Assert.Throws failed. Expected {typeof(T).Name}, but got {ex.GetType().Name}: {ex.Message}");
+    }
+    throw new Exception(
+        $"Assert.Throws failed. Expected {typeof(T).Name}, but no exception was thrown.");
   }
 }
 }

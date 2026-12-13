@@ -168,6 +168,38 @@ public class LLSDConformanceTests {
   }
 
   [Fact]
+  public void TestGLTFMaterialAdapterPackedLayout() {
+    var mat = new GLTFMaterialAdapter {
+      AlphaMode = AlphaMode.Opaque, AlphaCutoff = 0.5f, DoubleSided = false,
+      Transforms =
+          new List<TextureTransformAdapter> { new TextureTransformAdapter {
+            ScaleX = 2.0f, ScaleY = 3.0f, Rotation = 1.5707963f, OffsetX = 0.5f,
+            OffsetY = 0.25f
+          } }
+    };
+
+    float[] packed = mat.getPacked(0);
+    float[] tight = mat.getPackedTight(0);
+
+    Assert.Equal(8, packed.Length);
+    Assert.Equal(2.0f, packed[0]);
+    Assert.Equal(3.0f, packed[1]);
+    Assert.Equal(1.5707963f, packed[2]);
+    Assert.Equal(0.0f, packed[3]);
+    Assert.Equal(0.5f, packed[4]);
+    Assert.Equal(0.25f, packed[5]);
+    Assert.Equal(0.0f, packed[6]);
+    Assert.Equal(0.0f, packed[7]);
+
+    Assert.Equal(5, tight.Length);
+    Assert.Equal(2.0f, tight[0]);
+    Assert.Equal(3.0f, tight[1]);
+    Assert.Equal(1.5707963f, tight[2]);
+    Assert.Equal(0.5f, tight[3]);
+    Assert.Equal(0.25f, tight[4]);
+  }
+
+  [Fact]
   public void TestLodMappingAndJointLimits() {
     Assert.Equal("high_lod",
                  AssetSchemaConstants.GetLodKey(DetailLevel.Highest));
@@ -179,7 +211,7 @@ public class LLSDConformanceTests {
                  AssetSchemaConstants.GetLodKey(DetailLevel.Lowest));
 
     Assert.Equal(256, AssetSchemaConstants.MAX_RIGGED_MESH_JOINTS);
-    Assert.Equal(0xFF, AssetSchemaConstants.JOINT_SENTINEL);
+    Assert.Equal(0xFFFF, AssetSchemaConstants.JOINT_SENTINEL);
   }
 }
 }

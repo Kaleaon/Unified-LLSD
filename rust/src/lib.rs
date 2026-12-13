@@ -1,9 +1,11 @@
+pub mod asset_schema_adapter;
 pub mod date;
 pub mod llsd;
 pub mod serialize;
 pub mod uri;
 pub mod uuid;
 
+pub use asset_schema_adapter::*;
 pub use date::LlDate;
 pub use llsd::Llsd;
 pub use serialize::{
