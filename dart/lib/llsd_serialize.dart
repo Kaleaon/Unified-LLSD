@@ -120,17 +120,16 @@ class LLSDSerialize {
   }
 
   static String xmlUnescape(String s) {
-    var res = s
+    var res = s;
+    if (res.contains('&#')) {
+      res = _decodeNumericEntities(res);
+    }
+    return res
         .replaceAll('&lt;', '<')
         .replaceAll('&gt;', '>')
         .replaceAll('&quot;', '"')
         .replaceAll('&apos;', "'")
-        .replaceAll('&#39;', "'")
         .replaceAll('&amp;', '&');
-    if (res.contains('&#')) {
-      res = _decodeNumericEntities(res);
-    }
-    return res;
   }
 
   static String _decodeNumericEntities(String s) {
@@ -362,31 +361,45 @@ class _LLSDXMLParser {
         _readContentUntilEndTag(name);
         return LLSD.undefined;
       case 'boolean':
-        final raw = _readContentUntilEndTag(name).trim().toLowerCase();
+        final content = _readContentUntilEndTag(name);
+        if (content == null) return LLSD.undefined;
+        final raw = content.trim().toLowerCase();
         return LLSD.boolVal(raw == 'true' || raw == '1');
       case 'integer':
-        final raw = _readContentUntilEndTag(name).trim();
-        return LLSD.intVal(int.tryParse(raw) ?? 0);
+        final content = _readContentUntilEndTag(name);
+        if (content == null) return LLSD.undefined;
+        final raw = content.trim();
+        if (raw.isEmpty) return LLSD.intVal(0);
+        final parsed = int.tryParse(raw);
+        return parsed != null ? LLSD.intVal(parsed) : LLSD.undefined;
       case 'real':
-        final raw = _readContentUntilEndTag(name).trim().toLowerCase();
+        final content = _readContentUntilEndTag(name);
+        if (content == null) return LLSD.undefined;
+        final raw = content.trim().toLowerCase();
         if (raw == 'nan') return LLSD.realVal(double.nan);
         if (raw == 'inf' || raw == '+inf') return LLSD.realVal(double.infinity);
         if (raw == '-inf') return LLSD.realVal(-double.infinity);
         return LLSD.realVal(double.tryParse(raw) ?? 0.0);
       case 'string':
-        final raw = _readContentUntilEndTag(name);
-        return LLSD.stringVal(LLSDSerialize.xmlUnescape(raw));
+        final content = _readContentUntilEndTag(name);
+        if (content == null) return LLSD.undefined;
+        return LLSD.stringVal(LLSDSerialize.xmlUnescape(content));
       case 'uuid':
-        final raw = _readContentUntilEndTag(name).trim();
-        return LLSD.uuidVal(LLUUID.fromString(raw));
+        final content = _readContentUntilEndTag(name);
+        if (content == null) return LLSD.undefined;
+        return LLSD.uuidVal(LLUUID.fromString(content.trim()));
       case 'date':
-        final raw = _readContentUntilEndTag(name).trim();
-        return LLSD.dateVal(LLDate.fromISOString(raw));
+        final content = _readContentUntilEndTag(name);
+        if (content == null) return LLSD.undefined;
+        return LLSD.dateVal(LLDate.fromISOString(content.trim()));
       case 'uri':
-        final raw = _readContentUntilEndTag(name).trim();
-        return LLSD.uriVal(LLURI(LLSDSerialize.xmlUnescape(raw)));
+        final content = _readContentUntilEndTag(name);
+        if (content == null) return LLSD.undefined;
+        return LLSD.uriVal(LLURI(LLSDSerialize.xmlUnescape(content.trim())));
       case 'binary':
-        final raw = _readContentUntilEndTag(name)
+        final content = _readContentUntilEndTag(name);
+        if (content == null) return LLSD.undefined;
+        final raw = content
             .replaceAll('\n', '')
             .replaceAll('\r', '')
             .replaceAll(' ', '')
@@ -416,6 +429,7 @@ class _LLSDXMLParser {
                   keyName = '';
                 } else {
                   final rawKey = _readContentUntilEndTag('key');
+                  if (rawKey == null) break;
                   keyName = LLSDSerialize.xmlUnescape(rawKey);
                 }
                 final val = _parseValue(depth + 1);
@@ -522,7 +536,7 @@ class _LLSDXMLParser {
     return _TagToken(tagName, attrs, false, isSelfClosing);
   }
 
-  String _readContentUntilEndTag(String tagName) {
+  String? _readContentUntilEndTag(String tagName) {
     final endTagLower = '</${tagName.toLowerCase()}>';
     final endTagLowerSpace = '</${tagName.toLowerCase()} ';
 
@@ -533,10 +547,11 @@ class _LLSDXMLParser {
         final closeIdx = input.indexOf('>', pos);
         if (closeIdx != -1) {
           pos = closeIdx + 1;
+          return sb.toString();
         } else {
           pos = input.length;
+          return null;
         }
-        break;
       }
 
       if (input.substring(pos).startsWith('<![CDATA[')) {
@@ -565,6 +580,6 @@ class _LLSDXMLParser {
       sb.write(input[pos]);
       pos++;
     }
-    return sb.toString();
+    return null;
   }
 }
