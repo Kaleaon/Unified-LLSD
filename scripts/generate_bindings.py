@@ -72,14 +72,6 @@ struct TextureTransformAdapter {
     std::array<float, 8> GetPacked() const {
         return getPacked();
     }
-
-    std::array<float, 5> getPackedTight() const {
-        return { scaleX, scaleY, rotation, offsetX, offsetY };
-    }
-
-    std::array<float, 5> GetPackedTight() const {
-        return getPackedTight();
-    }
 };
 
 struct GLTFMaterialAdapter {
@@ -95,15 +87,6 @@ struct GLTFMaterialAdapter {
 
     std::array<float, 8> GetPacked(size_t index = 0) const {
         return getPacked(index);
-    }
-
-    std::array<float, 5> getPackedTight(size_t index = 0) const {
-        if (index < transforms.size()) return transforms[index].getPackedTight();
-        return { 1.0f, 1.0f, 0.0f, 0.0f, 0.0f };
-    }
-
-    std::array<float, 5> GetPackedTight(size_t index = 0) const {
-        return getPackedTight(index);
     }
 };
 
@@ -165,10 +148,6 @@ class TextureTransformAdapter(
     fun getPacked(): FloatArray = floatArrayOf(
         scaleX, scaleY, rotation, 0.0f, offsetX, offsetY, 0.0f, 0.0f
     )
-
-    fun getPackedTight(): FloatArray = floatArrayOf(
-        scaleX, scaleY, rotation, offsetX, offsetY
-    )
 }
 
 class GLTFMaterial(
@@ -180,10 +159,6 @@ class GLTFMaterial(
     fun getPacked(textureInfo: Int = 0): FloatArray =
         if (textureInfo in transforms.indices) transforms[textureInfo].getPacked()
         else floatArrayOf(1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f)
-
-    fun getPackedTight(textureInfo: Int = 0): FloatArray =
-        if (textureInfo in transforms.indices) transforms[textureInfo].getPackedTight()
-        else floatArrayOf(1.0f, 1.0f, 0.0f, 0.0f, 0.0f)
 }
 
 class MeshBlockAdapter(
@@ -268,13 +243,6 @@ namespace Linkpoint.LLSD.Schema
         }
 
         public float[] GetPacked() => getPacked();
-
-        public float[] getPackedTight()
-        {
-            return new float[] { ScaleX, ScaleY, Rotation, OffsetX, OffsetY };
-        }
-
-        public float[] GetPackedTight() => getPackedTight();
     }
 
     public class GLTFMaterialAdapter
@@ -292,15 +260,6 @@ namespace Linkpoint.LLSD.Schema
         }
 
         public float[] GetPacked(int index = 0) => getPacked(index);
-
-        public float[] getPackedTight(int index = 0)
-        {
-            if (index >= 0 && index < Transforms.Count)
-                return Transforms[index].getPackedTight();
-            return new float[] { 1.0f, 1.0f, 0.0f, 0.0f, 0.0f };
-        }
-
-        public float[] GetPackedTight(int index = 0) => getPackedTight(index);
     }
 
     public class MeshBlockAdapter
@@ -370,10 +329,6 @@ public class AssetSchemaAdapter {
         public float[] getPacked() {
             return new float[] { scaleX, scaleY, rotation, 0.0f, offsetX, offsetY, 0.0f, 0.0f };
         }
-
-        public float[] getPackedTight() {
-            return new float[] { scaleX, scaleY, rotation, offsetX, offsetY };
-        }
     }
 
     public static class GLTFMaterial {
@@ -387,13 +342,6 @@ public class AssetSchemaAdapter {
                 return transforms.get(index).getPacked();
             }
             return new float[] { 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
-        }
-
-        public float[] getPackedTight(int index) {
-            if (index >= 0 && index < transforms.size()) {
-                return transforms.get(index).getPackedTight();
-            }
-            return new float[] { 1.0f, 1.0f, 0.0f, 0.0f, 0.0f };
         }
     }
 
@@ -470,13 +418,6 @@ export class TextureTransformAdapter {
             this.offsetX, this.offsetY, 0.0, 0.0
         ]);
     }
-
-    public getPackedTight(): Float32Array {
-        return new Float32Array([
-            this.scaleX, this.scaleY, this.rotation,
-            this.offsetX, this.offsetY
-        ]);
-    }
 }
 
 export interface Vector2 {
@@ -518,13 +459,6 @@ export class GLTFMaterialAdapter {
             return this.transforms[index].getPacked();
         }
         return new Float32Array([1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
-    }
-
-    public getPackedTight(index: number = 0): Float32Array {
-        if (index >= 0 && index < this.transforms.length) {
-            return this.transforms[index].getPackedTight();
-        }
-        return new Float32Array([1.0, 1.0, 0.0, 0.0, 0.0]);
     }
 }
 
@@ -620,18 +554,9 @@ impl TextureTransformAdapter {
         [self.scale_x, self.scale_y, self.rotation, 0.0, self.offset_x, self.offset_y, 0.0, 0.0]
     }
 
-    pub fn get_packed_tight(&self) -> [f32; 5] {
-        [self.scale_x, self.scale_y, self.rotation, self.offset_x, self.offset_y]
-    }
-
     #[allow(non_snake_case)]
     pub fn getPacked(&self) -> [f32; 8] {
         self.get_packed()
-    }
-
-    #[allow(non_snake_case)]
-    pub fn getPackedTight(&self) -> [f32; 5] {
-        self.get_packed_tight()
     }
 }
 """
@@ -719,16 +644,8 @@ public struct TextureTransformAdapter {
         return [scaleX, scaleY, rotation, 0.0, offsetX, offsetY, 0.0, 0.0]
     }
 
-    public func getPackedTight() -> [Float] {
-        return [scaleX, scaleY, rotation, offsetX, offsetY]
-    }
-
     public func get_packed() -> [Float] {
         return getPacked()
-    }
-
-    public func get_packed_tight() -> [Float] {
-        return getPackedTight()
     }
 }
 """
@@ -806,12 +723,7 @@ class TextureTransformAdapter {
     return [scaleX, scaleY, rotation, 0.0, offsetX, offsetY, 0.0, 0.0];
   }
 
-  List<double> getPackedTight() {
-    return [scaleX, scaleY, rotation, offsetX, offsetY];
-  }
-
   List<double> get_packed() => getPacked();
-  List<double> get_packed_tight() => getPackedTight();
 }
 """
     bindings_dir = os.path.join(REPO_ROOT, "bindings", "dart")

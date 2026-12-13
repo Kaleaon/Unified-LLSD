@@ -50,10 +50,9 @@ int main() {
     assert(backNotation["int"].asInteger64() == bigInt);
     assert(backNotation["str"].asString() == "hello world");
 
-    // Test 6: Dual-Layout TextureTransform & GLTFMaterialAdapter Packing
+    // Test 6: TextureTransform & GLTFMaterialAdapter Packing (8-float std140)
     UnifiedLLSD::TextureTransformAdapter transformAdapter{2.0f, 3.0f, 1.5707963f, 0.5f, 0.25f};
     auto packed8 = transformAdapter.getPacked();
-    auto tight5 = transformAdapter.getPackedTight();
 
     assert(packed8.size() == 8);
     assert(packed8[0] == 2.0f);
@@ -65,22 +64,12 @@ int main() {
     assert(packed8[6] == 0.0f);
     assert(packed8[7] == 0.0f);
 
-    assert(tight5.size() == 5);
-    assert(tight5[0] == 2.0f);
-    assert(tight5[1] == 3.0f);
-    assert(std::abs(tight5[2] - 1.5707963f) < 0.0001f);
-    assert(tight5[3] == 0.5f);
-    assert(tight5[4] == 0.25f);
-
     UnifiedLLSD::GLTFMaterialAdapter matAdapter;
     matAdapter.transforms.push_back(transformAdapter);
     auto matPacked8 = matAdapter.getPacked(0);
-    auto matTight5 = matAdapter.getPackedTight(0);
     assert(matPacked8.size() == 8);
     assert(matPacked8[0] == 2.0f);
     assert(matPacked8[4] == 0.5f);
-    assert(matTight5.size() == 5);
-    assert(matTight5[3] == 0.5f);
 
     // Test 7: LLUUID Generation & Bit Settings Verification
     constexpr size_t UUID_BATCH_COUNT = 10000;

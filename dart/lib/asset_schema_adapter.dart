@@ -61,10 +61,5 @@ class TextureTransformAdapter {
     return [scaleX, scaleY, rotation, 0.0, offsetX, offsetY, 0.0, 0.0];
   }
 
-  List<double> getPackedTight() {
-    return [scaleX, scaleY, rotation, offsetX, offsetY];
-  }
-
   List<double> get_packed() => getPacked();
-  List<double> get_packed_tight() => getPackedTight();
 }

@@ -26,14 +26,6 @@ class AssetSchemaAdapterTest {
         assertEquals(0.25f, packed[5])
         assertEquals(0.0f, packed[6])
         assertEquals(0.0f, packed[7])
-
-        val tight = adapter.getPackedTight()
-        assertEquals(5, tight.size)
-        assertEquals(2.0f, tight[0])
-        assertEquals(3.0f, tight[1])
-        assertTrue(Math.abs(tight[2] - 1.5707963f) < 0.0001f)
-        assertEquals(0.5f, tight[3])
-        assertEquals(0.25f, tight[4])
     }
 
     @Test
@@ -55,13 +47,5 @@ class AssetSchemaAdapterTest {
         assertEquals(0.0f, packed[3])
         assertEquals(0.5f, packed[4])
         assertEquals(0.25f, packed[5])
-
-        val tight = mat.getPackedTight(0)
-        assertEquals(5, tight.size)
-        assertEquals(2.0f, tight[0])
-        assertEquals(3.0f, tight[1])
-        assertTrue(Math.abs(tight[2] - 1.5707963f) < 0.0001f)
-        assertEquals(0.5f, tight[3])
-        assertEquals(0.25f, tight[4])
     }
 }

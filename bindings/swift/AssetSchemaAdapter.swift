@@ -71,15 +71,7 @@ public struct TextureTransformAdapter {
         return [scaleX, scaleY, rotation, 0.0, offsetX, offsetY, 0.0, 0.0]
     }
 
-    public func getPackedTight() -> [Float] {
-        return [scaleX, scaleY, rotation, offsetX, offsetY]
-    }
-
     public func get_packed() -> [Float] {
         return getPacked()
-    }
-
-    public func get_packed_tight() -> [Float] {
-        return getPackedTight()
     }
 }
