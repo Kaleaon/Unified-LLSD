@@ -4,6 +4,7 @@ pub mod date;
 pub mod uri;
 pub mod serialize;
 pub mod asset_schema_adapter;
+pub mod mesh;
 
 pub use llsd::Llsd;
 pub use uuid::LlUuid;
