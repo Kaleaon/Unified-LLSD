@@ -1,8 +1,12 @@
 #include <iostream>
 #include <cassert>
 #include <cmath>
+#include <unordered_set>
+#include <vector>
+#include <thread>
 #include "llsd/llsd.h"
 #include "llsd/llsdserialize.h"
+#include "../../bindings/cpp/AssetSchemaAdapter.h"
 
 int main() {
     std::cout << "Running C++ LLSD Conformance Tests..." << std::endl;
@@ -46,24 +50,133 @@ int main() {
     assert(backNotation["int"].asInteger64() == bigInt);
     assert(backNotation["str"].asString() == "hello world");
 
-    // Test 6: Base16 Hex Decoding
-    // XML base16 binary
-    std::string xmlBase16 = "<llsd><binary encoding=\"base16\">48656c6c6f</binary></llsd>";
-    llsd::LLSD parsedXmlHex = llsd::LLSDSerialize::fromXML(xmlBase16);
-    assert(parsedXmlHex.isBinary());
-    auto binXmlVec = parsedXmlHex.asBinary();
-    std::string binXmlStr(binXmlVec.begin(), binXmlVec.end());
-    assert(binXmlStr == "Hello");
+    // Test 6: Dual-Layout TextureTransform & GLTFMaterialAdapter Packing
+    UnifiedLLSD::TextureTransformAdapter transformAdapter{2.0f, 3.0f, 1.5707963f, 0.5f, 0.25f};
+    auto packed8 = transformAdapter.getPacked();
+    auto tight5 = transformAdapter.getPackedTight();
 
-    // Notation b16 binary
-    std::string notationBase16 = "b16\"48656c6c6f\"";
-    llsd::LLSD parsedNotationHex = llsd::LLSDSerialize::fromNotation(notationBase16);
-    assert(parsedNotationHex.isBinary());
-    auto binNotVec = parsedNotationHex.asBinary();
-    std::string binNotStr(binNotVec.begin(), binNotVec.end());
-    assert(binNotStr == "Hello");
+    assert(packed8.size() == 8);
+    assert(packed8[0] == 2.0f);
+    assert(packed8[1] == 3.0f);
+    assert(std::abs(packed8[2] - 1.5707963f) < 0.0001f);
+    assert(packed8[3] == 0.0f);
+    assert(packed8[4] == 0.5f);
+    assert(packed8[5] == 0.25f);
+    assert(packed8[6] == 0.0f);
+    assert(packed8[7] == 0.0f);
 
-    // Whitespace-padded & mixed-case base16 data
+    assert(tight5.size() == 5);
+    assert(tight5[0] == 2.0f);
+    assert(tight5[1] == 3.0f);
+    assert(std::abs(tight5[2] - 1.5707963f) < 0.0001f);
+    assert(tight5[3] == 0.5f);
+    assert(tight5[4] == 0.25f);
+
+    UnifiedLLSD::GLTFMaterialAdapter matAdapter;
+    matAdapter.transforms.push_back(transformAdapter);
+    auto matPacked8 = matAdapter.getPacked(0);
+    auto matTight5 = matAdapter.getPackedTight(0);
+    assert(matPacked8.size() == 8);
+    assert(matPacked8[0] == 2.0f);
+    assert(matPacked8[4] == 0.5f);
+    assert(matTight5.size() == 5);
+    assert(matTight5[3] == 0.5f);
+
+    // Test 7: LLUUID Generation & Bit Settings Verification
+    constexpr size_t UUID_BATCH_COUNT = 10000;
+    std::unordered_set<std::string> generatedUuids;
+    generatedUuids.reserve(UUID_BATCH_COUNT);
+
+    for (size_t i = 0; i < UUID_BATCH_COUNT; ++i) {
+        llsd::LLUUID genUuid = llsd::LLUUID::generate();
+        assert(!genUuid.isNull());
+
+        std::string str = genUuid.toString();
+        assert(str.length() == 36);
+
+        // Version 4 check: top 4 bits of byte 6 must be 0x4
+        assert((genUuid.mData[6] & 0xf0) == 0x40);
+
+        // Variant 1 check: top 2 bits of byte 8 must be 0x8 (10xx)
+        assert((genUuid.mData[8] & 0xc0) == 0x80);
+
+        generatedUuids.insert(str);
+    }
+    assert(generatedUuids.size() == UUID_BATCH_COUNT);
+
+    // Multi-threaded thread-local engine safety verification
+    constexpr size_t THREAD_COUNT = 4;
+    constexpr size_t PER_THREAD_COUNT = 2500;
+    std::vector<std::thread> threads;
+    std::vector<std::vector<std::string>> threadResults(THREAD_COUNT);
+
+    for (size_t t = 0; t < THREAD_COUNT; ++t) {
+        threads.emplace_back([t, &threadResults]() {
+            threadResults[t].reserve(PER_THREAD_COUNT);
+            for (size_t i = 0; i < PER_THREAD_COUNT; ++i) {
+                llsd::LLUUID u = llsd::LLUUID::generate();
+                assert(!u.isNull());
+                assert((u.mData[6] & 0xf0) == 0x40);
+                assert((u.mData[8] & 0xc0) == 0x80);
+                threadResults[t].push_back(u.toString());
+            }
+        });
+    }
+
+    std::unordered_set<std::string> mtUuids;
+    mtUuids.reserve(THREAD_COUNT * PER_THREAD_COUNT);
+    for (size_t t = 0; t < THREAD_COUNT; ++t) {
+        threads[t].join();
+        for (const auto& s : threadResults[t]) {
+            mtUuids.insert(s);
+        }
+    }
+    assert(mtUuids.size() == THREAD_COUNT * PER_THREAD_COUNT);
+
+    // Test 8: Base64 Decoding Tests & Edge Cases
+    std::string b64Xml1 = "<llsd><binary encoding=\"base64\">SGVsbG8gV29ybGQ=</binary></llsd>";
+    llsd::LLSD b64Sd1 = llsd::LLSDSerialize::fromXML(b64Xml1);
+    std::vector<uint8_t> b64Expected1 = {'H', 'e', 'l', 'l', 'o', ' ', 'W', 'o', 'r', 'l', 'd'};
+    assert(b64Sd1.asBinary() == b64Expected1);
+
+    std::string b64XmlPadding1 = "<llsd><binary encoding=\"base64\">SGVsbG8=</binary></llsd>";
+    llsd::LLSD b64SdPad1 = llsd::LLSDSerialize::fromXML(b64XmlPadding1);
+    std::vector<uint8_t> b64ExpectedPad1 = {'H', 'e', 'l', 'l', 'o'};
+    assert(b64SdPad1.asBinary() == b64ExpectedPad1);
+
+    std::string b64XmlPadding2 = "<llsd><binary encoding=\"base64\">UVQ=</binary></llsd>";
+    llsd::LLSD b64SdPad2 = llsd::LLSDSerialize::fromXML(b64XmlPadding2);
+    std::vector<uint8_t> b64ExpectedPad2 = {'Q', 'T'};
+    assert(b64SdPad2.asBinary() == b64ExpectedPad2);
+
+    std::string b64Notation = "b64\"SGVsbG8gV29ybGQ=\"";
+    llsd::LLSD b64SdNot = llsd::LLSDSerialize::fromNotation(b64Notation);
+    assert(b64SdNot.asBinary() == b64Expected1);
+
+    // Test 9: Hex (Base16) Decoding Tests & Edge Cases
+    std::string hexXmlLower = "<llsd><binary encoding=\"base16\">48656c6c6f20576f726c64</binary></llsd>";
+    llsd::LLSD hexSdLower = llsd::LLSDSerialize::fromXML(hexXmlLower);
+    assert(hexSdLower.asBinary() == b64Expected1);
+
+    std::string hexXmlUpper = "<llsd><binary encoding=\"base16\">DEADBEEF</binary></llsd>";
+    llsd::LLSD hexSdUpper = llsd::LLSDSerialize::fromXML(hexXmlUpper);
+    std::vector<uint8_t> hexExpectedUpper = {0xDE, 0xAD, 0xBE, 0xEF};
+    assert(hexSdUpper.asBinary() == hexExpectedUpper);
+
+    std::string hexXmlWhitespace = "<llsd><binary encoding=\"base16\"> 4865 6c6c\n6f20 576f\t726c64  </binary></llsd>";
+    llsd::LLSD hexSdWS = llsd::LLSDSerialize::fromXML(hexXmlWhitespace);
+    assert(hexSdWS.asBinary() == b64Expected1);
+
+    std::string hexNotation = "b16\"deadbeef\"";
+    llsd::LLSD hexSdNot = llsd::LLSDSerialize::fromNotation(hexNotation);
+    assert(hexSdNot.asBinary() == hexExpectedUpper);
+
+    std::string hexOddLength = "<llsd><binary encoding=\"base16\">41424</binary></llsd>";
+    llsd::LLSD hexSdOdd = llsd::LLSDSerialize::fromXML(hexOddLength);
+    std::vector<uint8_t> hexExpectedOdd = {'A', 'B', 0x04};
+    assert(hexSdOdd.asBinary() == hexExpectedOdd);
+
+    // Notation whitespace-padded & mixed-case base16 data
     std::string whitespaceBase16 = "b16\" 48 65 \n 6C 6c 6F \"";
     llsd::LLSD parsedWsHex = llsd::LLSDSerialize::fromNotation(whitespaceBase16);
     assert(parsedWsHex.isBinary());
@@ -71,7 +184,7 @@ int main() {
     std::string binWsStr(binWsVec.begin(), binWsVec.end());
     assert(binWsStr == "Hello");
 
-    // Odd length payload
+    // Notation odd-length base16 payload
     std::string oddBase16 = "b16\"48656c6c6fF\"";
     llsd::LLSD parsedOddHex = llsd::LLSDSerialize::fromNotation(oddBase16);
     assert(parsedOddHex.isBinary());

@@ -4,12 +4,38 @@
 #include <cstring>
 #include <algorithm>
 #include <cmath>
+#include <array>
+#include <cctype>
 
 namespace llsd {
 
 const std::string LLSDSerialize::BINARY_HEADER = "<? llsd/binary ?>\n";
 const std::string LLSDSerialize::NOTATION_HEADER = "<? llsd/notation ?>\n";
 const std::string LLSDSerialize::XML_HEADER = "<?xml version=\"1.0\" ?>\n";
+
+// --- Lookup table helpers ---
+constexpr auto create_b64_index() {
+    std::array<uint8_t, 256> table{};
+    for (size_t i = 0; i < 256; ++i) table[i] = 0xFF;
+    for (int i = 'A'; i <= 'Z'; ++i) table[i] = static_cast<uint8_t>(i - 'A');
+    for (int i = 'a'; i <= 'z'; ++i) table[i] = static_cast<uint8_t>(i - 'a' + 26);
+    for (int i = '0'; i <= '9'; ++i) table[i] = static_cast<uint8_t>(i - '0' + 52);
+    table['+'] = 62;
+    table['/'] = 63;
+    return table;
+}
+
+constexpr auto create_hex_index() {
+    std::array<uint8_t, 256> table{};
+    for (size_t i = 0; i < 256; ++i) table[i] = 0xFF;
+    for (int i = '0'; i <= '9'; ++i) table[i] = static_cast<uint8_t>(i - '0');
+    for (int i = 'a'; i <= 'f'; ++i) table[i] = static_cast<uint8_t>(i - 'a' + 10);
+    for (int i = 'A'; i <= 'F'; ++i) table[i] = static_cast<uint8_t>(i - 'A' + 10);
+    return table;
+}
+
+static constexpr auto b64_index = create_b64_index();
+static constexpr auto hex_index = create_hex_index();
 
 // --- Base64 helpers ---
 static const std::string b64_chars =
@@ -46,15 +72,16 @@ static std::string base64_encode(const uint8_t* bytes, size_t len) {
 static std::vector<uint8_t> base64_decode(const std::string& encoded_string) {
     int in_len = static_cast<int>(encoded_string.size());
     int i = 0, j = 0, in_ = 0;
-    uint8_t char_array_4[4], char_array_3[3];
+    uint8_t char_array_4[4] = {0}, char_array_3[3] = {0};
     std::vector<uint8_t> ret;
+    ret.reserve((encoded_string.size() * 3) / 4);
 
     while (in_len-- && (encoded_string[in_] != '=') &&
-           (isalnum(encoded_string[in_]) || (encoded_string[in_] == '+') || (encoded_string[in_] == '/'))) {
+           (b64_index[static_cast<uint8_t>(encoded_string[in_])] != 0xFF)) {
         char_array_4[i++] = encoded_string[in_]; in_++;
         if (i == 4) {
             for (i = 0; i < 4; i++)
-                char_array_4[i] = static_cast<uint8_t>(b64_chars.find(char_array_4[i]));
+                char_array_4[i] = b64_index[static_cast<uint8_t>(char_array_4[i])];
             char_array_3[0] = (char_array_4[0] << 2) + ((char_array_4[1] & 0x30) >> 4);
             char_array_3[1] = ((char_array_4[1] & 0xf) << 4) + ((char_array_4[2] & 0x3c) >> 2);
             char_array_3[2] = ((char_array_4[2] & 0x3) << 6) + char_array_4[3];
@@ -64,7 +91,7 @@ static std::vector<uint8_t> base64_decode(const std::string& encoded_string) {
     }
     if (i) {
         for (j = 0; j < i; j++)
-            char_array_4[j] = static_cast<uint8_t>(b64_chars.find(char_array_4[j]));
+            char_array_4[j] = b64_index[static_cast<uint8_t>(char_array_4[j])];
         char_array_3[0] = (char_array_4[0] << 2) + ((char_array_4[1] & 0x30) >> 4);
         char_array_3[1] = ((char_array_4[1] & 0xf) << 4) + ((char_array_4[2] & 0x3c) >> 2);
         for (j = 0; j < i - 1; j++) ret.push_back(char_array_3[j]);
@@ -73,30 +100,30 @@ static std::vector<uint8_t> base64_decode(const std::string& encoded_string) {
 }
 
 // --- Hex helpers ---
-static inline int hex_nibble(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
-}
-
 static std::vector<uint8_t> hex_decode(const std::string& str) {
     std::vector<uint8_t> bytes;
-    bytes.reserve(str.size() / 2);
-    int high_nibble = -1;
+    bytes.reserve((str.size() + 1) / 2);
+    bool has_high = false;
+    uint8_t high = 0xFF;
     for (char c : str) {
-        if (isspace(static_cast<unsigned char>(c))) continue;
-        int nibble = hex_nibble(c);
-        if (nibble < 0) continue;
-        if (high_nibble < 0) {
-            high_nibble = nibble;
+        if (std::isspace(static_cast<unsigned char>(c))) continue;
+        uint8_t nibble = hex_index[static_cast<uint8_t>(c)];
+        if (!has_high) {
+            high = nibble;
+            has_high = true;
         } else {
-            bytes.push_back(static_cast<uint8_t>((high_nibble << 4) | nibble));
-            high_nibble = -1;
+            if (high != 0xFF && nibble != 0xFF) {
+                bytes.push_back(static_cast<uint8_t>((high << 4) | nibble));
+            } else if (high != 0xFF) {
+                bytes.push_back(high);
+            } else {
+                bytes.push_back(0);
+            }
+            has_high = false;
         }
     }
-    if (high_nibble >= 0) {
-        bytes.push_back(static_cast<uint8_t>(high_nibble));
+    if (has_high) {
+        bytes.push_back(high != 0xFF ? high : 0);
     }
     return bytes;
 }
