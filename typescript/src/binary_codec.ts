@@ -1,7 +1,7 @@
-import { LLSD, LLSDType } from './llsd.js';
-import { LLUUID } from './lluuid.js';
-import { LLDate } from './lldate.js';
-import { LLURI } from './lluri.js';
+import { LLSD, LLSDType } from "./llsd.js";
+import { LLUUID } from "./lluuid.js";
+import { LLDate } from "./lldate.js";
+import { LLURI } from "./lluri.js";
 
 export class BinaryCodec {
   public static readonly binaryHeader = "<? llsd/binary ?>\n";
@@ -49,7 +49,7 @@ export class BinaryCodec {
         break;
       }
       case LLSDType.String: {
-        const strBytes = Buffer.from(sd.asString(), 'utf-8');
+        const strBytes = Buffer.from(sd.asString(), "utf-8");
         const buf = new Uint8Array(5 + strBytes.length);
         buf[0] = 115; // 's'
         const dv = new DataView(buf.buffer, 1, 4);
@@ -74,7 +74,7 @@ export class BinaryCodec {
         break;
       }
       case LLSDType.URI: {
-        const uriBytes = Buffer.from(sd.asURI().asString(), 'utf-8');
+        const uriBytes = Buffer.from(sd.asURI().asString(), "utf-8");
         const buf = new Uint8Array(5 + uriBytes.length);
         buf[0] = 108; // 'l'
         const dv = new DataView(buf.buffer, 1, 4);
@@ -102,7 +102,7 @@ export class BinaryCodec {
         chunks.push(header);
 
         for (const [key, val] of map.entries()) {
-          const kBytes = Buffer.from(key, 'utf-8');
+          const kBytes = Buffer.from(key, "utf-8");
           const kHeader = new Uint8Array(5 + kBytes.length);
           kHeader[0] = 107; // 'k'
           const kDv = new DataView(kHeader.buffer, 1, 4);
@@ -154,9 +154,11 @@ class BinaryReader {
 
   constructor(private data: Uint8Array) {
     let offset = 0;
-    if (data.length >= 2 && data[0] === 60 && data[1] === 63) { // '<?'
+    if (data.length >= 2 && data[0] === 60 && data[1] === 63) {
+      // '<?'
       for (let i = 0; i < data.length; i++) {
-        if (data[i] === 10) { // '\n'
+        if (data[i] === 10) {
+          // '\n'
           offset = i + 1;
           break;
         }
@@ -179,49 +181,56 @@ class BinaryReader {
       case 48: // '0'
       case 102: // 'f'
         return new LLSD(false);
-      case 105: { // 'i'
+      case 105: {
+        // 'i'
         if (this.pos + 4 > this.data.length) return LLSD.undefined;
         const val = this.dv.getInt32(this.pos, false);
         this.pos += 4;
         return new LLSD(BigInt(val));
       }
-      case 114: { // 'r'
+      case 114: {
+        // 'r'
         if (this.pos + 8 > this.data.length) return LLSD.undefined;
         const val = this.dv.getFloat64(this.pos, false);
         this.pos += 8;
         return new LLSD(val);
       }
-      case 100: { // 'd'
+      case 100: {
+        // 'd'
         if (this.pos + 8 > this.data.length) return LLSD.undefined;
         const secs = this.dv.getFloat64(this.pos, true); // LE double
         this.pos += 8;
         return new LLSD(new LLDate(secs));
       }
-      case 115: { // 's'
+      case 115: {
+        // 's'
         if (this.pos + 4 > this.data.length) return LLSD.undefined;
         const len = this.dv.getUint32(this.pos, false);
         this.pos += 4;
         if (this.pos + len > this.data.length) return LLSD.undefined;
         const bytes = this.data.subarray(this.pos, this.pos + len);
         this.pos += len;
-        return new LLSD(Buffer.from(bytes).toString('utf-8'));
+        return new LLSD(Buffer.from(bytes).toString("utf-8"));
       }
-      case 117: { // 'u'
+      case 117: {
+        // 'u'
         if (this.pos + 16 > this.data.length) return LLSD.undefined;
         const bytes = this.data.subarray(this.pos, this.pos + 16);
         this.pos += 16;
         return new LLSD(new LLUUID(bytes));
       }
-      case 108: { // 'l'
+      case 108: {
+        // 'l'
         if (this.pos + 4 > this.data.length) return LLSD.undefined;
         const len = this.dv.getUint32(this.pos, false);
         this.pos += 4;
         if (this.pos + len > this.data.length) return LLSD.undefined;
         const bytes = this.data.subarray(this.pos, this.pos + len);
         this.pos += len;
-        return new LLSD(new LLURI(Buffer.from(bytes).toString('utf-8')));
+        return new LLSD(new LLURI(Buffer.from(bytes).toString("utf-8")));
       }
-      case 98: { // 'b'
+      case 98: {
+        // 'b'
         if (this.pos + 4 > this.data.length) return LLSD.undefined;
         const len = this.dv.getUint32(this.pos, false);
         this.pos += 4;
@@ -230,7 +239,8 @@ class BinaryReader {
         this.pos += len;
         return new LLSD(bytes);
       }
-      case 123: { // '{'
+      case 123: {
+        // '{'
         if (this.pos + 4 > this.data.length) return LLSD.undefined;
         const count = this.dv.getUint32(this.pos, false);
         this.pos += 4;
@@ -238,7 +248,8 @@ class BinaryReader {
         for (let i = 0; i < count; i++) {
           if (this.pos >= this.data.length) break;
           const kTag = this.data[this.pos++];
-          if (kTag !== 107 && kTag !== 115) { // 'k' or 's'
+          if (kTag !== 107 && kTag !== 115) {
+            // 'k' or 's'
             break;
           }
           if (this.pos + 4 > this.data.length) break;
@@ -247,16 +258,18 @@ class BinaryReader {
           if (this.pos + kLen > this.data.length) break;
           const kBytes = this.data.subarray(this.pos, this.pos + kLen);
           this.pos += kLen;
-          const key = Buffer.from(kBytes).toString('utf-8');
+          const key = Buffer.from(kBytes).toString("utf-8");
           const val = this.parse();
           map.set(key, val);
         }
-        if (this.pos < this.data.length && this.data[this.pos] === 125) { // '}'
+        if (this.pos < this.data.length && this.data[this.pos] === 125) {
+          // '}'
           this.pos++;
         }
         return new LLSD(map);
       }
-      case 91: { // '['
+      case 91: {
+        // '['
         if (this.pos + 4 > this.data.length) return LLSD.undefined;
         const count = this.dv.getUint32(this.pos, false);
         this.pos += 4;
@@ -264,7 +277,8 @@ class BinaryReader {
         for (let i = 0; i < count; i++) {
           list.push(this.parse());
         }
-        if (this.pos < this.data.length && this.data[this.pos] === 93) { // ']'
+        if (this.pos < this.data.length && this.data[this.pos] === 93) {
+          // ']'
           this.pos++;
         }
         return new LLSD(list);

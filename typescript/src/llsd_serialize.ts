@@ -1,7 +1,7 @@
-import { LLSD } from './llsd.js';
-import { XmlCodec } from './xml_codec.js';
-import { BinaryCodec } from './binary_codec.js';
-import { NotationCodec } from './notation_codec.js';
+import { LLSD } from "./llsd.js";
+import { XmlCodec } from "./xml_codec.js";
+import { BinaryCodec } from "./binary_codec.js";
+import { NotationCodec } from "./notation_codec.js";
 
 export class LLSDSerialize {
   public static readonly binaryHeader = BinaryCodec.binaryHeader;
@@ -41,22 +41,27 @@ export class LLSDSerialize {
   // --- Auto-detect Parse ---
   public static parse(data: Uint8Array | string): LLSD {
     if (data instanceof Uint8Array) {
-      if (data.length >= 2 && data[0] === 60 && data[1] === 63) { // '<?'
-        const headerStr = Buffer.from(data.subarray(0, Math.min(64, data.length))).toString('ascii');
-        if (headerStr.includes('llsd/binary')) {
+      if (data.length >= 2 && data[0] === 60 && data[1] === 63) {
+        // '<?'
+        const headerStr = Buffer.from(
+          data.subarray(0, Math.min(64, data.length)),
+        ).toString("ascii");
+        if (headerStr.includes("llsd/binary")) {
           return BinaryCodec.fromBinary(data);
         }
-        if (headerStr.includes('llsd/notation')) {
-          return NotationCodec.fromNotation(Buffer.from(data).toString('utf-8'));
+        if (headerStr.includes("llsd/notation")) {
+          return NotationCodec.fromNotation(
+            Buffer.from(data).toString("utf-8"),
+          );
         }
-        if (headerStr.includes('xml') || headerStr.includes('llsd')) {
-          return XmlCodec.fromXML(Buffer.from(data).toString('utf-8'));
+        if (headerStr.includes("xml") || headerStr.includes("llsd")) {
+          return XmlCodec.fromXML(Buffer.from(data).toString("utf-8"));
         }
       }
       return BinaryCodec.fromBinary(data);
-    } else if (typeof data === 'string') {
+    } else if (typeof data === "string") {
       const trimmed = data.trimStart();
-      if (trimmed.startsWith('<')) {
+      if (trimmed.startsWith("<")) {
         return XmlCodec.fromXML(data);
       }
       return NotationCodec.fromNotation(data);

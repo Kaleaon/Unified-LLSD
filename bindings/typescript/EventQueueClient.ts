@@ -1,4 +1,8 @@
-import { CapabilityClient, EventQueueEvent, EventQueuePollResult } from './CapabilityClient.js';
+import {
+  CapabilityClient,
+  EventQueueEvent,
+  EventQueuePollResult,
+} from "./CapabilityClient.js";
 
 export class EventQueueClient {
   public queueUrl: string | null = null;
@@ -21,7 +25,7 @@ export class EventQueueClient {
   }
 
   startPolling(queueUrl: string) {
-    if (!queueUrl) throw new Error('Queue URL is required');
+    if (!queueUrl) throw new Error("Queue URL is required");
     this.queueUrl = queueUrl;
     this.isPolling = true;
     this.currentDelay = this.baseDelay;
@@ -42,7 +46,10 @@ export class EventQueueClient {
     if (!this.queueUrl) return null;
 
     try {
-      const result = await this.capClient.pollEventQueue(this.queueUrl, this.ackId);
+      const result = await this.capClient.pollEventQueue(
+        this.queueUrl,
+        this.ackId,
+      );
       // Reset delay on normal poll completion
       this.currentDelay = this.baseDelay;
 
@@ -55,7 +62,7 @@ export class EventQueueClient {
           try {
             listener(evt);
           } catch (e) {
-            console.error('[EventQueueClient] Listener error:', e);
+            console.error("[EventQueueClient] Listener error:", e);
           }
         }
       }
@@ -63,7 +70,12 @@ export class EventQueueClient {
       return result;
     } catch (err: any) {
       const status = err?.status;
-      if (status === 502 || status === 504 || err?.name === 'TimeoutError' || err?.message?.includes('timeout')) {
+      if (
+        status === 502 ||
+        status === 504 ||
+        err?.name === "TimeoutError" ||
+        err?.message?.includes("timeout")
+      ) {
         // Benign 502/504 long-poll timeout or read timeout -> reset delay immediately to baseDelay without backoff
         this.currentDelay = this.baseDelay;
       } else {

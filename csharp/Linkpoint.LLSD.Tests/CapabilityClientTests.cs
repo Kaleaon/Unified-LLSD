@@ -116,10 +116,13 @@ namespace Linkpoint.LLSD.Tests
             int callCount = 0;
             handler.Responses.Enqueue(req => { callCount++; return new HttpResponseMessage((HttpStatusCode)503); });
             handler.Responses.Enqueue(req => { callCount++; return new HttpResponseMessage((HttpStatusCode)429); });
-            handler.Responses.Enqueue(req => { callCount++; return new HttpResponseMessage(HttpStatusCode.OK)
+            handler.Responses.Enqueue(req =>
             {
-                Content = new StringContent(LLSDSerialize.ToXML(LLSDValue.FromString("recovered")), Encoding.UTF8, "application/llsd+xml")
-            }; });
+                callCount++; return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(LLSDSerialize.ToXML(LLSDValue.FromString("recovered")), Encoding.UTF8, "application/llsd+xml")
+                };
+            });
 
             LLSDValue response = await client.PostLLSDAsync("http://localhost/cap", LLSDValue.FromBoolean(true));
 

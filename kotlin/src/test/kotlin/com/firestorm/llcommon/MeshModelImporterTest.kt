@@ -1,10 +1,11 @@
 package com.firestorm.llcommon
 
-import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class MeshModelImporterTest {
-
     @Test
     fun testParseDAEBasic() {
         val daeXml = """<?xml version="1.0" encoding="utf-8"?>

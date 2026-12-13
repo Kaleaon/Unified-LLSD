@@ -8,7 +8,7 @@ class LLURI private constructor(
     val escapedOpaque: String,
     val escapedAuthority: String,
     val escapedPath: String,
-    val escapedQuery: String
+    val escapedQuery: String,
 ) {
     constructor() : this("", "", "", "", "")
 
@@ -71,11 +71,15 @@ class LLURI private constructor(
 
     fun asString(): String {
         if (scheme.isEmpty()) return escapedOpaque
-        val opaque = if (escapedOpaque.isNotEmpty()) escapedOpaque
-            else buildString {
-                if (escapedAuthority.isNotEmpty()) append("//").append(escapedAuthority)
-                append(escapedPath)
-                if (escapedQuery.isNotEmpty()) append('?').append(escapedQuery)
+        val opaque =
+            if (escapedOpaque.isNotEmpty()) {
+                escapedOpaque
+            } else {
+                buildString {
+                    if (escapedAuthority.isNotEmpty()) append("//").append(escapedAuthority)
+                    append(escapedPath)
+                    if (escapedQuery.isNotEmpty()) append('?').append(escapedQuery)
+                }
             }
         return "$scheme:$opaque"
     }
@@ -84,8 +88,11 @@ class LLURI private constructor(
         if (escapedQuery.isEmpty()) return emptyMap()
         return escapedQuery.split('&').mapNotNull { pair ->
             val eqIdx = pair.indexOf('=')
-            if (eqIdx < 0) null
-            else unescape(pair.substring(0, eqIdx)) to unescape(pair.substring(eqIdx + 1))
+            if (eqIdx < 0) {
+                null
+            } else {
+                unescape(pair.substring(0, eqIdx)) to unescape(pair.substring(eqIdx + 1))
+            }
         }.toMap()
     }
 
@@ -105,27 +112,31 @@ class LLURI private constructor(
         private val QUERY_VALUE_ALLOWED = UNRESERVED + ":@!$'()*,="
         private val QUERY_VARIABLE_ALLOWED = UNRESERVED + ":@!$'()*,"
 
-        private val HEX_DIGITS = charArrayOf(
-            '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F'
-        )
+        private val HEX_DIGITS =
+            charArrayOf(
+                '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F',
+            )
 
-        private val UNRESERVED_TABLE = BooleanArray(128).apply {
-            for (ch in UNRESERVED) {
-                if (ch.code < 128) this[ch.code] = true
+        private val UNRESERVED_TABLE =
+            BooleanArray(128).apply {
+                for (ch in UNRESERVED) {
+                    if (ch.code < 128) this[ch.code] = true
+                }
             }
-        }
 
-        private val QUERY_VALUE_TABLE = BooleanArray(128).apply {
-            for (ch in QUERY_VALUE_ALLOWED) {
-                if (ch.code < 128) this[ch.code] = true
+        private val QUERY_VALUE_TABLE =
+            BooleanArray(128).apply {
+                for (ch in QUERY_VALUE_ALLOWED) {
+                    if (ch.code < 128) this[ch.code] = true
+                }
             }
-        }
 
-        private val QUERY_VARIABLE_TABLE = BooleanArray(128).apply {
-            for (ch in QUERY_VARIABLE_ALLOWED) {
-                if (ch.code < 128) this[ch.code] = true
+        private val QUERY_VARIABLE_TABLE =
+            BooleanArray(128).apply {
+                for (ch in QUERY_VARIABLE_ALLOWED) {
+                    if (ch.code < 128) this[ch.code] = true
+                }
             }
-        }
 
         fun fromString(s: String): LLURI {
             val colonIdx = s.indexOf(':')
@@ -141,7 +152,10 @@ class LLURI private constructor(
             return parseOpaque(scheme, opaque)
         }
 
-        private fun parseOpaque(scheme: String, opaque: String): LLURI {
+        private fun parseOpaque(
+            scheme: String,
+            opaque: String,
+        ): LLURI {
             var authority = ""
             var path = opaque
             var query = ""
@@ -178,7 +192,12 @@ class LLURI private constructor(
             return LLURI(scheme, opaque, authority, path, query)
         }
 
-        fun buildHTTP(host: String, port: Int, escapedPath: String, escapedQuery: String = ""): LLURI {
+        fun buildHTTP(
+            host: String,
+            port: Int,
+            escapedPath: String,
+            escapedQuery: String = "",
+        ): LLURI {
             val scheme = "http"
             val authority = if (port == 80) host else "$host:$port"
             val opaque = "//$authority$escapedPath${if (escapedQuery.isNotEmpty()) "?$escapedQuery" else ""}"
@@ -187,34 +206,38 @@ class LLURI private constructor(
 
         fun escape(str: String): String = escapeWithAllowed(str, UNRESERVED_SORTED, sorted = true)
 
-        fun escapeQueryValue(str: String): String =
-            escapeWithAllowed(str, QUERY_VALUE_ALLOWED, sorted = false)
+        fun escapeQueryValue(str: String): String = escapeWithAllowed(str, QUERY_VALUE_ALLOWED, sorted = false)
 
-        fun escapeQueryVariable(str: String): String =
-            escapeWithAllowed(str, QUERY_VARIABLE_ALLOWED, sorted = false)
+        fun escapeQueryVariable(str: String): String = escapeWithAllowed(str, QUERY_VARIABLE_ALLOWED, sorted = false)
 
-        fun escapeWithAllowed(str: String, allowed: String, sorted: Boolean = false): String {
+        fun escapeWithAllowed(
+            str: String,
+            allowed: String,
+            sorted: Boolean = false,
+        ): String {
             if (str.isEmpty()) return str
 
-            val (table, customNonAsciiSet) = when {
-                allowed === UNRESERVED || allowed === UNRESERVED_SORTED || allowed == UNRESERVED || allowed == UNRESERVED_SORTED ->
-                    UNRESERVED_TABLE to null
-                allowed === QUERY_VALUE_ALLOWED || allowed == QUERY_VALUE_ALLOWED ->
-                    QUERY_VALUE_TABLE to null
-                allowed === QUERY_VARIABLE_ALLOWED || allowed == QUERY_VARIABLE_ALLOWED ->
-                    QUERY_VARIABLE_TABLE to null
-                else ->
-                    buildCustomLookupTable(allowed)
-            }
+            val (table, customNonAsciiSet) =
+                when {
+                    allowed === UNRESERVED || allowed === UNRESERVED_SORTED || allowed == UNRESERVED || allowed == UNRESERVED_SORTED ->
+                        UNRESERVED_TABLE to null
+                    allowed === QUERY_VALUE_ALLOWED || allowed == QUERY_VALUE_ALLOWED ->
+                        QUERY_VALUE_TABLE to null
+                    allowed === QUERY_VARIABLE_ALLOWED || allowed == QUERY_VARIABLE_ALLOWED ->
+                        QUERY_VARIABLE_TABLE to null
+                    else ->
+                        buildCustomLookupTable(allowed)
+                }
 
             var firstDirtyIndex = -1
             for (i in 0 until str.length) {
                 val c = str[i]
-                val isAllowed = if (c.code < 128) {
-                    table[c.code]
-                } else {
-                    customNonAsciiSet?.contains(c) == true
-                }
+                val isAllowed =
+                    if (c.code < 128) {
+                        table[c.code]
+                    } else {
+                        customNonAsciiSet?.contains(c) == true
+                    }
                 if (!isAllowed) {
                     firstDirtyIndex = i
                     break
@@ -270,13 +293,19 @@ class LLURI private constructor(
             return Pair(table, nonAsciiSet)
         }
 
-        private fun appendPercentByte(sb: StringBuilder, b: Int) {
+        private fun appendPercentByte(
+            sb: StringBuilder,
+            b: Int,
+        ) {
             sb.append('%')
             sb.append(HEX_DIGITS[(b ushr 4) and 0x0F])
             sb.append(HEX_DIGITS[b and 0x0F])
         }
 
-        private fun encodeCodePointToUtf8(sb: StringBuilder, cp: Int) {
+        private fun encodeCodePointToUtf8(
+            sb: StringBuilder,
+            cp: Int,
+        ) {
             when {
                 cp <= 0x7F -> {
                     appendPercentByte(sb, cp)
@@ -299,33 +328,35 @@ class LLURI private constructor(
             }
         }
 
-        fun unescape(str: String): String = buildString {
-            var i = 0
-            while (i < str.length) {
-                if (str[i] == '%' && i + 2 < str.length) {
-                    val hex = str.substring(i + 1, i + 3)
-                    val byte = hex.toIntOrNull(16)
-                    if (byte != null) {
-                        append(byte.toChar())
-                        i += 3
-                        continue
+        fun unescape(str: String): String =
+            buildString {
+                var i = 0
+                while (i < str.length) {
+                    if (str[i] == '%' && i + 2 < str.length) {
+                        val hex = str.substring(i + 1, i + 3)
+                        val byte = hex.toIntOrNull(16)
+                        if (byte != null) {
+                            append(byte.toChar())
+                            i += 3
+                            continue
+                        }
                     }
+                    append(str[i])
+                    i++
                 }
-                append(str[i])
-                i++
             }
-        }
 
         private fun encodeChar(c: Char): String {
             val bytes = c.toString().toByteArray(Charsets.UTF_8)
             return bytes.joinToString("") { b -> "%%%02X".format(b) }
         }
 
-        private fun defaultPortForScheme(scheme: String): Int = when (scheme) {
-            "http" -> 80
-            "https" -> 443
-            "ftp" -> 21
-            else -> -1
-        }
+        private fun defaultPortForScheme(scheme: String): Int =
+            when (scheme) {
+                "http" -> 80
+                "https" -> 443
+                "ftp" -> 21
+                else -> -1
+            }
     }
 }

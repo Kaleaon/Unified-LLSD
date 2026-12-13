@@ -1,11 +1,9 @@
 package com.firestorm.llcommon
 
+import org.w3c.dom.Element
 import java.io.ByteArrayInputStream
 import java.io.File
-import java.io.InputStream
 import javax.xml.parsers.DocumentBuilderFactory
-import org.w3c.dom.Element
-import org.w3c.dom.NodeList
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -16,20 +14,19 @@ import kotlin.math.min
  * 65,535 vertex-per-face guardrails, and LLSD binary mesh block serialization.
  */
 object MeshModelImporter {
-
     const val MAX_VERTICES_PER_FACE = 65535
     const val MAX_RIGGED_JOINTS = 256
     const val JOINT_SENTINEL = 0xFF
 
     data class MeshSkinUnit(
         val jointIndices: IntArray = intArrayOf(-1, -1, -1, -1),
-        val jointWeights: FloatArray = floatArrayOf(0f, 0f, 0f, 0f)
+        val jointWeights: FloatArray = floatArrayOf(0f, 0f, 0f, 0f),
     ) {
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
             if (other !is MeshSkinUnit) return false
             return jointIndices.contentEquals(other.jointIndices) &&
-                    jointWeights.contentEquals(other.jointWeights)
+                jointWeights.contentEquals(other.jointWeights)
         }
 
         override fun hashCode(): Int {
@@ -44,7 +41,7 @@ object MeshModelImporter {
         val normals: MutableList<FloatArray> = mutableListOf(),
         val texCoords: MutableList<FloatArray> = mutableListOf(),
         val indices: MutableList<Int> = mutableListOf(),
-        val skinUnits: MutableList<MeshSkinUnit> = mutableListOf()
+        val skinUnits: MutableList<MeshSkinUnit> = mutableListOf(),
     )
 
     data class MeshSkinInfoData(
@@ -52,15 +49,16 @@ object MeshModelImporter {
         val jointNums: MutableList<Int> = mutableListOf(),
         val invBindMatrix: MutableList<FloatArray> = mutableListOf(),
         val alternateBindMatrix: MutableList<FloatArray> = mutableListOf(),
-        var bindShapeMatrix: FloatArray = floatArrayOf(
-            1f, 0f, 0f, 0f,
-            0f, 1f, 0f, 0f,
-            0f, 0f, 1f, 0f,
-            0f, 0f, 0f, 1f
-        ),
+        var bindShapeMatrix: FloatArray =
+            floatArrayOf(
+                1f, 0f, 0f, 0f,
+                0f, 1f, 0f, 0f,
+                0f, 0f, 1f, 0f,
+                0f, 0f, 0f, 1f,
+            ),
         val bindPoseMatrix: MutableList<FloatArray> = mutableListOf(),
         var invalidJointsScrubbed: Boolean = false,
-        var jointNumsInitialized: Boolean = false
+        var jointNumsInitialized: Boolean = false,
     ) {
         fun updateHash() {
             // Hash updating logic for skinning validation
@@ -72,12 +70,13 @@ object MeshModelImporter {
             invBindMatrix.clear()
             alternateBindMatrix.clear()
             bindPoseMatrix.clear()
-            bindShapeMatrix = floatArrayOf(
-                1f, 0f, 0f, 0f,
-                0f, 1f, 0f, 0f,
-                0f, 0f, 1f, 0f,
-                0f, 0f, 0f, 1f
-            )
+            bindShapeMatrix =
+                floatArrayOf(
+                    1f, 0f, 0f, 0f,
+                    0f, 1f, 0f, 0f,
+                    0f, 0f, 1f, 0f,
+                    0f, 0f, 0f, 1f,
+                )
             invalidJointsScrubbed = true
             jointNumsInitialized = false
             updateHash()
@@ -88,20 +87,22 @@ object MeshModelImporter {
         var name: String = "",
         val faces: MutableList<MeshFaceData> = mutableListOf(),
         var skinInfo: MeshSkinInfoData? = null,
-        val lod: Int = 3 // 3 = High, 2 = Medium, 1 = Low, 0 = Lowest
+        // 3 = High, 2 = Medium, 1 = Low, 0 = Lowest
+        val lod: Int = 3,
     )
 
     data class ImportedModel(
         var name: String = "",
-        val lodBlocks: MutableMap<Int, MutableList<ImportedMeshBlock>> = mutableMapOf(
-            0 to mutableListOf(),
-            1 to mutableListOf(),
-            2 to mutableListOf(),
-            3 to mutableListOf()
-        ),
+        val lodBlocks: MutableMap<Int, MutableList<ImportedMeshBlock>> =
+            mutableMapOf(
+                0 to mutableListOf(),
+                1 to mutableListOf(),
+                2 to mutableListOf(),
+                3 to mutableListOf(),
+            ),
         val dimensions: FloatArray = floatArrayOf(1f, 1f, 1f),
         val minBounds: FloatArray = floatArrayOf(-0.5f, -0.5f, -0.5f),
-        val maxBounds: FloatArray = floatArrayOf(0.5f, 0.5f, 0.5f)
+        val maxBounds: FloatArray = floatArrayOf(0.5f, 0.5f, 0.5f),
     )
 
     fun parseFile(file: File): ImportedModel {
@@ -185,12 +186,14 @@ object MeshModelImporter {
                     val inputEl = inputNodes.item(j) as Element
                     val semantic = inputEl.getAttribute("semantic")
                     val sourceId = inputEl.getAttribute("source").removePrefix("#")
-                    val sourceEl = skinEl.ownerDocument.getElementById(sourceId)
-                        ?: findElementById(skinEl.ownerDocument.documentElement, sourceId)
+                    val sourceEl =
+                        skinEl.ownerDocument.getElementById(sourceId)
+                            ?: findElementById(skinEl.ownerDocument.documentElement, sourceId)
 
                     if (semantic == "JOINT" && sourceEl != null) {
-                        val namesArray = sourceEl.getElementsByTagName("Name_array").item(0)
-                            ?: sourceEl.getElementsByTagName("IDREF_array").item(0)
+                        val namesArray =
+                            sourceEl.getElementsByTagName("Name_array").item(0)
+                                ?: sourceEl.getElementsByTagName("IDREF_array").item(0)
                         if (namesArray != null) {
                             val names = namesArray.textContent.trim().split(Regex("\\s+"))
                             for (name in names) {
@@ -225,7 +228,11 @@ object MeshModelImporter {
         }
     }
 
-    private fun parseDAEMeshElement(meshEl: Element, name: String, lod: Int): ImportedMeshBlock {
+    private fun parseDAEMeshElement(
+        meshEl: Element,
+        name: String,
+        lod: Int,
+    ): ImportedMeshBlock {
         val block = ImportedMeshBlock(name = name, lod = lod)
         val sourcesMap = parseDAESources(meshEl)
 
@@ -261,7 +268,11 @@ object MeshModelImporter {
         return result
     }
 
-    private fun parseDAETrianglesOrPolylist(meshEl: Element, polyEl: Element, sourcesMap: Map<String, List<Float>>): MeshFaceData? {
+    private fun parseDAETrianglesOrPolylist(
+        meshEl: Element,
+        polyEl: Element,
+        sourcesMap: Map<String, List<Float>>,
+    ): MeshFaceData? {
         val face = MeshFaceData()
         try {
             val inputNodes = polyEl.getElementsByTagName("input")
@@ -314,8 +325,22 @@ object MeshModelImporter {
                     val posZ = posData.getOrElse(pIdx * 3 + 2) { 0f }
 
                     val normX = if (normOffset >= 0) normData.getOrElse(rawIndices[idx + triIndex * stride + normOffset] * 3) { 0f } else 0f
-                    val normY = if (normOffset >= 0) normData.getOrElse(rawIndices[idx + triIndex * stride + normOffset] * 3 + 1) { 0f } else 0f
-                    val normZ = if (normOffset >= 0) normData.getOrElse(rawIndices[idx + triIndex * stride + normOffset] * 3 + 2) { 1f } else 1f
+                    val normY =
+                        if (normOffset >= 0) {
+                            normData.getOrElse(
+                                rawIndices[idx + triIndex * stride + normOffset] * 3 + 1,
+                            ) { 0f }
+                        } else {
+                            0f
+                        }
+                    val normZ =
+                        if (normOffset >= 0) {
+                            normData.getOrElse(
+                                rawIndices[idx + triIndex * stride + normOffset] * 3 + 2,
+                            ) { 1f }
+                        } else {
+                            1f
+                        }
 
                     val uvU = if (uvOffset >= 0) uvData.getOrElse(rawIndices[idx + triIndex * stride + uvOffset] * 2) { 0f } else 0f
                     val uvV = if (uvOffset >= 0) uvData.getOrElse(rawIndices[idx + triIndex * stride + uvOffset] * 2 + 1) { 0f } else 0f
@@ -339,9 +364,13 @@ object MeshModelImporter {
         }
     }
 
-    private fun resolveDAEVertexSource(meshEl: Element, sourceId: String): String {
-        val verticesEl = meshEl.ownerDocument.getElementById(sourceId)
-            ?: findElementById(meshEl, sourceId)
+    private fun resolveDAEVertexSource(
+        meshEl: Element,
+        sourceId: String,
+    ): String {
+        val verticesEl =
+            meshEl.ownerDocument.getElementById(sourceId)
+                ?: findElementById(meshEl, sourceId)
         if (verticesEl != null && verticesEl.nodeName == "vertices") {
             val inputNodes = verticesEl.getElementsByTagName("input")
             for (i in 0 until inputNodes.length) {
@@ -389,16 +418,20 @@ object MeshModelImporter {
         return model
     }
 
-    private fun createLODFallbackBlock(source: ImportedMeshBlock, targetLod: Int): ImportedMeshBlock {
+    private fun createLODFallbackBlock(
+        source: ImportedMeshBlock,
+        targetLod: Int,
+    ): ImportedMeshBlock {
         val newBlock = ImportedMeshBlock(name = source.name, lod = targetLod, skinInfo = source.skinInfo)
         for (face in source.faces) {
-            val newFace = MeshFaceData(
-                positions = face.positions.map { it.copyOf() }.toMutableList(),
-                normals = face.normals.map { it.copyOf() }.toMutableList(),
-                texCoords = face.texCoords.map { it.copyOf() }.toMutableList(),
-                indices = face.indices.toMutableList(),
-                skinUnits = face.skinUnits.map { it.copy() }.toMutableList()
-            )
+            val newFace =
+                MeshFaceData(
+                    positions = face.positions.map { it.copyOf() }.toMutableList(),
+                    normals = face.normals.map { it.copyOf() }.toMutableList(),
+                    texCoords = face.texCoords.map { it.copyOf() }.toMutableList(),
+                    indices = face.indices.toMutableList(),
+                    skinUnits = face.skinUnits.map { it.copy() }.toMutableList(),
+                )
             newBlock.faces.add(newFace)
         }
         return newBlock
@@ -406,17 +439,24 @@ object MeshModelImporter {
 
     private fun computeModelBoundsAndDimensions(model: ImportedModel) {
         val highBlocks = model.lodBlocks[3] ?: return
-        var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE; var minZ = Float.MAX_VALUE
-        var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE; var maxZ = -Float.MAX_VALUE
+        var minX = Float.MAX_VALUE
+        var minY = Float.MAX_VALUE
+        var minZ = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE
+        var maxY = -Float.MAX_VALUE
+        var maxZ = -Float.MAX_VALUE
         var hasVerts = false
 
         for (block in highBlocks) {
             for (face in block.faces) {
                 for (pos in face.positions) {
                     if (pos.size >= 3) {
-                        minX = min(minX, pos[0]); maxX = max(maxX, pos[0])
-                        minY = min(minY, pos[1]); maxY = max(maxY, pos[1])
-                        minZ = min(minZ, pos[2]); maxZ = max(maxZ, pos[2])
+                        minX = min(minX, pos[0])
+                        maxX = max(maxX, pos[0])
+                        minY = min(minY, pos[1])
+                        maxY = max(maxY, pos[1])
+                        minZ = min(minZ, pos[2])
+                        maxZ = max(maxZ, pos[2])
                         hasVerts = true
                     }
                 }
@@ -424,46 +464,62 @@ object MeshModelImporter {
         }
 
         if (hasVerts) {
-            model.minBounds[0] = minX; model.minBounds[1] = minY; model.minBounds[2] = minZ
-            model.maxBounds[0] = maxX; model.maxBounds[1] = maxY; model.maxBounds[2] = maxZ
+            model.minBounds[0] = minX
+            model.minBounds[1] = minY
+            model.minBounds[2] = minZ
+            model.maxBounds[0] = maxX
+            model.maxBounds[1] = maxY
+            model.maxBounds[2] = maxZ
             model.dimensions[0] = max(0.001f, abs(maxX - minX))
             model.dimensions[1] = max(0.001f, abs(maxY - minY))
             model.dimensions[2] = max(0.001f, abs(maxZ - minZ))
         } else {
-            model.minBounds[0] = -0.5f; model.minBounds[1] = -0.5f; model.minBounds[2] = -0.5f
-            model.maxBounds[0] = 0.5f; model.maxBounds[1] = 0.5f; model.maxBounds[2] = 0.5f
-            model.dimensions[0] = 1f; model.dimensions[1] = 1f; model.dimensions[2] = 1f
+            model.minBounds[0] = -0.5f
+            model.minBounds[1] = -0.5f
+            model.minBounds[2] = -0.5f
+            model.maxBounds[0] = 0.5f
+            model.maxBounds[1] = 0.5f
+            model.maxBounds[2] = 0.5f
+            model.dimensions[0] = 1f
+            model.dimensions[1] = 1f
+            model.dimensions[2] = 1f
         }
     }
 
-    fun generateLLSDPayload(model: ImportedModel, includeTextures: Boolean = false): Map<String, Any> {
+    fun generateLLSDPayload(
+        model: ImportedModel,
+        includeTextures: Boolean = false,
+    ): Map<String, Any> {
         val meshList = mutableListOf<Map<String, Any>>()
         val highBlocks = model.lodBlocks[3] ?: emptyList()
 
         for (block in highBlocks) {
             val lodMap = mutableMapOf<String, Any>()
             for (lod in 0..3) {
-                val lodKey = when (lod) {
-                    3 -> "high_lod"
-                    2 -> "medium_lod"
-                    1 -> "low_lod"
-                    else -> "lowest_lod"
-                }
+                val lodKey =
+                    when (lod) {
+                        3 -> "high_lod"
+                        2 -> "medium_lod"
+                        1 -> "low_lod"
+                        else -> "lowest_lod"
+                    }
                 val lodBlocks = model.lodBlocks[lod] ?: emptyList()
                 val targetBlock = lodBlocks.find { it.name == block.name } ?: block
                 val headerBytes = "MESH_HEADER_LOD$lod".toByteArray(Charsets.UTF_8)
                 val base64Data = LLBase64Helper.encode(headerBytes)
-                lodMap[lodKey] = mapOf(
-                    "offset" to 0,
-                    "size" to headerBytes.size,
-                    "data" to base64Data
-                )
+                lodMap[lodKey] =
+                    mapOf(
+                        "offset" to 0,
+                        "size" to headerBytes.size,
+                        "data" to base64Data,
+                    )
             }
             if (block.skinInfo != null && !block.skinInfo!!.invalidJointsScrubbed) {
-                lodMap["skin"] = mapOf(
-                    "joint_names" to block.skinInfo!!.jointNames,
-                    "bind_shape_matrix" to block.skinInfo!!.bindShapeMatrix.toList()
-                )
+                lodMap["skin"] =
+                    mapOf(
+                        "joint_names" to block.skinInfo!!.jointNames,
+                        "bind_shape_matrix" to block.skinInfo!!.bindShapeMatrix.toList(),
+                    )
             }
             meshList.add(lodMap)
         }
@@ -471,14 +527,18 @@ object MeshModelImporter {
         return mapOf(
             "name" to model.name,
             "asset_type" to "mesh",
-            "asset_resources" to mapOf<String, Any>(
-                "meshes" to meshList,
-                "textures" to emptyList<Any>()
-            )
+            "asset_resources" to
+                mapOf<String, Any>(
+                    "meshes" to meshList,
+                    "textures" to emptyList<Any>(),
+                ),
         )
     }
 
-    private fun findElementById(parent: Element, id: String): Element? {
+    private fun findElementById(
+        parent: Element,
+        id: String,
+    ): Element? {
         val children = parent.getElementsByTagName("*")
         for (i in 0 until children.length) {
             val child = children.item(i) as Element

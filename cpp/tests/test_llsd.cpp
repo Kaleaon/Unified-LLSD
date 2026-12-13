@@ -1,12 +1,12 @@
-#include <iostream>
-#include <cassert>
-#include <cmath>
-#include <unordered_set>
-#include <vector>
-#include <thread>
+#include "../../bindings/cpp/AssetSchemaAdapter.h"
 #include "llsd/llsd.h"
 #include "llsd/llsdserialize.h"
-#include "../../bindings/cpp/AssetSchemaAdapter.h"
+#include <cassert>
+#include <cmath>
+#include <iostream>
+#include <thread>
+#include <unordered_set>
+#include <vector>
 
 int main() {
     std::cout << "Running C++ LLSD Conformance Tests..." << std::endl;
@@ -127,7 +127,7 @@ int main() {
     mtUuids.reserve(THREAD_COUNT * PER_THREAD_COUNT);
     for (size_t t = 0; t < THREAD_COUNT; ++t) {
         threads[t].join();
-        for (const auto& s : threadResults[t]) {
+        for (const auto &s : threadResults[t]) {
             mtUuids.insert(s);
         }
     }

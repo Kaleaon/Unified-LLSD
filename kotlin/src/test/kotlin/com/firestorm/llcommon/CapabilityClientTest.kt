@@ -2,22 +2,23 @@ package com.firestorm.llcommon
 
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 
 class CapabilityClientTest {
-
     @Test
     fun testPollEventQueueSequenceTrackingAndBinaryParsing() {
-        val testMap = LLSD.map(
-            "id" to LLSD.integer(777),
-            "events" to LLSD.array(
-                LLSD.map(
-                    "message" to LLSD.string("ChatterBoxSessionStartReply"),
-                    "body" to LLSD.string("success")
-                )
+        val testMap =
+            LLSD.map(
+                "id" to LLSD.integer(777),
+                "events" to
+                    LLSD.array(
+                        LLSD.map(
+                            "message" to LLSD.string("ChatterBoxSessionStartReply"),
+                            "body" to LLSD.string("success"),
+                        ),
+                    ),
             )
-        )
         val binaryBytes = LLSDSerialize.toBinary(testMap)
 
         var lastPostData: String? = null
