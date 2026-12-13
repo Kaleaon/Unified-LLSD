@@ -1,0 +1,311 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+    AlphaMode,
+    DetailLevel,
+    AssetSchemaConstants,
+    TextureTransformAdapter,
+    GLTFMaterialAdapter,
+    GLTFMaterialFB,
+    MeshBlockFB,
+    LLSD,
+    LLSDValue,
+    LLSDType,
+    LLUUID,
+    LLSDDate,
+    LLSDURI,
+    LLSDBinary,
+    LLSDSerialize,
+    MeshAssetDecoder
+} from '../index.js';
+
+test('AssetSchemaAdapter constants, FlatBuffers exports, and LOD mapping', () => {
+    assert.equal(AssetSchemaConstants.MAX_RIGGED_MESH_JOINTS, 256);
+    assert.equal(AssetSchemaConstants.JOINT_SENTINEL, 0xFFFF);
+    assert.equal(typeof GLTFMaterialFB, 'function');
+    assert.equal(typeof MeshBlockFB, 'function');
+
+    assert.equal(AssetSchemaConstants.getLodKey(DetailLevel.HIGHEST), 'high_lod');
+    assert.equal(AssetSchemaConstants.getLodKey(DetailLevel.HIGH), 'high_lod');
+    assert.equal(AssetSchemaConstants.getLodKey(DetailLevel.MEDIUM), 'medium_lod');
+    assert.equal(AssetSchemaConstants.getLodKey(DetailLevel.LOW), 'low_lod');
+    assert.equal(AssetSchemaConstants.getLodKey(DetailLevel.LOWEST), 'lowest_lod');
+});
+
+test('TextureTransformAdapter Float32Array packing', () => {
+    const transform = new TextureTransformAdapter(2.0, 3.0, 1.5707963, 0.5, 0.25);
+
+    const packed = transform.getPacked();
+    assert.equal(packed.length, 8);
+    assert.equal(packed[0], 2.0);
+    assert.equal(packed[1], 3.0);
+    assert.ok(Math.abs(packed[2] - 1.5707963) < 0.0001);
+    assert.equal(packed[3], 0.0);
+    assert.equal(packed[4], 0.5);
+    assert.equal(packed[5], 0.25);
+    assert.equal(packed[6], 0.0);
+    assert.equal(packed[7], 0.0);
+
+    const tight = transform.getPackedTight();
+    assert.equal(tight.length, 5);
+    assert.equal(tight[0], 2.0);
+    assert.equal(tight[1], 3.0);
+    assert.ok(Math.abs(tight[2] - 1.5707963) < 0.0001);
+    assert.equal(tight[3], 0.5);
+    assert.equal(tight[4], 0.25);
+});
+
+test('GLTFMaterialAdapter Float32Array packing', () => {
+    const mat = new GLTFMaterialAdapter(
+        AlphaMode.OPAQUE,
+        0.5,
+        false,
+        [new TextureTransformAdapter(2.0, 3.0, 1.5707963, 0.5, 0.25)]
+    );
+
+    const packed = mat.getPacked(0);
+    assert.equal(packed.length, 8);
+    assert.equal(packed[0], 2.0);
+    assert.equal(packed[1], 3.0);
+    assert.ok(Math.abs(packed[2] - 1.5707963) < 0.0001);
+    assert.equal(packed[3], 0.0);
+    assert.equal(packed[4], 0.5);
+    assert.equal(packed[5], 0.25);
+    assert.equal(packed[6], 0.0);
+    assert.equal(packed[7], 0.0);
+
+    const tight = mat.getPackedTight(0);
+    assert.equal(tight.length, 5);
+    assert.equal(tight[0], 2.0);
+    assert.equal(tight[1], 3.0);
+    assert.ok(Math.abs(tight[2] - 1.5707963) < 0.0001);
+    assert.equal(tight[3], 0.5);
+    assert.equal(tight[4], 0.25);
+});
+
+test('LLSD Value Types and Conversions', () => {
+    const uuidStr = '12345678-1234-1234-1234-123456789abc';
+    const uuidVal = LLSDValue.uuid(uuidStr);
+    assert.equal(uuidVal.asUUID().toString(), uuidStr);
+    assert.equal(LLSDValue, LLSD);
+    assert.equal(LLSDType.UUID, 'uuid');
+    assert.equal(new LLSDDate(0).isNull, true);
+    assert.equal(new LLSDURI('https://example.com').toString(), 'https://example.com');
+    assert.equal(LLSDBinary.fromBase64('SGVsbG8=').toBase64(), 'SGVsbG8=');
+
+    const mapVal = LLSDValue.map({
+        active: LLSDValue.boolean(true),
+        count: LLSDValue.integer(42),
+        name: LLSDValue.string('Avatar')
+    });
+
+    assert.equal(mapVal.get('active').asBoolean(), true);
+    assert.equal(mapVal.get('count').asInteger(), 42);
+    assert.equal(mapVal.get('name').asString(), 'Avatar');
+    assert.equal(mapVal.get('nonexistent').isUndefined, true);
+});
+
+test('LLSD Multi-Format Serialization & Auto-Detect', () => {
+    const original = LLSDValue.map({
+        agent_id: LLSDValue.uuid('00000000-0000-0000-0000-000000000001'),
+        name: LLSDValue.string('Second Life User'),
+        balance: LLSDValue.integer(250)
+    });
+
+    // Notation
+    const notationStr = LLSDSerialize.toNotation(original);
+    const parsedNotation = LLSDSerialize.fromNotation(notationStr);
+    assert.equal(parsedNotation.get('name').asString(), 'Second Life User');
+
+    // Binary
+    const binaryData = LLSDSerialize.toBinary(original);
+    const parsedBinary = LLSDSerialize.fromBinary(binaryData);
+    assert.equal(parsedBinary.get('name').asString(), 'Second Life User');
+    assert.equal(parsedBinary.get('balance').asInteger(), 250);
+
+    // XML
+    const xmlStr = LLSDSerialize.toXML(original);
+    const parsedXML = LLSDSerialize.fromXML(xmlStr);
+    assert.equal(parsedXML.get('name').asString(), 'Second Life User');
+
+    // JSON
+    const jsonStr = LLSDSerialize.toJSON(original);
+    const parsedJSON = LLSDSerialize.fromJSON(jsonStr);
+    assert.equal(parsedJSON.get('name').asString(), 'Second Life User');
+    assert.equal(parsedJSON.get('balance').asInteger(), 250);
+
+    // Auto Detect Binary
+    const autoParsed = LLSDSerialize.parse(binaryData);
+    assert.equal(autoParsed.get('balance').asInteger(), 250);
+});
+
+test('CapabilityClient binary parsing & sequence tracking', async () => {
+    const { CapabilityClient } = await import('../capability_client.js');
+    const responsePayload = LLSDValue.map({
+        id: LLSDValue.integer(888),
+        events: LLSDValue.array([
+            LLSDValue.map({
+                message: LLSDValue.string('TeleportFinish'),
+                body: LLSDValue.string('success')
+            })
+        ])
+    });
+    const binaryData = LLSDSerialize.toBinary(responsePayload);
+
+    let capturedBody = '';
+    const mockFetch: any = async (url: string, init: any) => {
+        capturedBody = init.body;
+        return {
+            ok: true,
+            status: 200,
+            headers: new Map([['content-type', 'application/llsd+binary']]),
+            arrayBuffer: async () => binaryData.buffer.slice(binaryData.byteOffset, binaryData.byteOffset + binaryData.byteLength)
+        };
+    };
+
+    const capClient = new CapabilityClient(mockFetch);
+    const result = await capClient.pollEventQueue('https://example.com/eq', 42);
+
+    assert.equal(result.id, 888);
+    assert.equal(result.nextAck, 888);
+    assert.equal(result.events.length, 1);
+    assert.equal(result.events[0].message, 'TeleportFinish');
+    assert.ok(capturedBody.includes('<key>ack</key>') && capturedBody.includes('<integer>42</integer>'));
+});
+
+test('EventQueueClient 502/504 timeout immediate retry vs 500 backoff', async () => {
+    const { CapabilityClient } = await import('../capability_client.js');
+    const { EventQueueClient } = await import('../event_queue_client.js');
+
+    let callCount = 0;
+    const mockFetch: any = async () => {
+        callCount++;
+        if (callCount === 1) {
+            return { ok: false, status: 504, statusText: 'Gateway Timeout' };
+        }
+        return { ok: false, status: 503, statusText: 'Service Unavailable' };
+    };
+
+    const capClient = new CapabilityClient(mockFetch);
+    const eqClient = new EventQueueClient(capClient);
+    eqClient.queueUrl = 'https://example.com/eq';
+    eqClient.baseDelay = 1000;
+    eqClient.currentDelay = 1000;
+
+    try { await eqClient.pollOnce(); } catch {}
+    assert.equal(eqClient.currentDelay, 1000);
+
+    try { await eqClient.pollOnce(); } catch {}
+    assert.equal(eqClient.currentDelay, 2000);
+});
+
+test('MeshAssetDecoder Joint Influence Parsing and Sentinel Support', () => {
+    const mockBuffer = new Uint8Array([
+        0, 0, 0, 128,      // Joint 0 (0x0000), weight ~0.5 (32768/65535)
+        255, 0, 255, 255,  // Joint 255 (0x00FF), weight 1.0 (65535/65535)
+        255, 255           // Sentinel 0xFFFF
+    ]);
+
+    const result = MeshAssetDecoder.parseJointInfluences(mockBuffer);
+    assert.equal(result.jointInfluences.length, 2);
+    assert.equal(result.jointInfluences[0].jointIndex, 0);
+    assert.equal(result.jointInfluences[1].jointIndex, 255);
+    assert.ok(Math.abs(result.jointInfluences[1].weight - 1.0) < 0.01);
+});
+
+test('MeshAssetDecoder flat Float32Array dequantization for positions, normals, and UVs', () => {
+    const mockPosU16 = new Uint8Array([
+        0x00, 0x00,  0x00, 0x00,  0x00, 0x00,
+        0xFF, 0xFF,  0xFF, 0xFF,  0xFF, 0xFF
+    ]);
+
+    const posMin = { x: -10.0, y: -5.0, z: 0.0 };
+    const posMax = { x: 10.0, y: 5.0, z: 20.0 };
+
+    const positions = MeshAssetDecoder.dequantizePositionsToTypedArray(mockPosU16, 2, posMin, posMax);
+    assert.equal(positions.length, 6);
+    assert.equal(positions instanceof Float32Array, true);
+    assert.ok(Math.abs(positions[0] - (-10.0)) < 0.001);
+    assert.ok(Math.abs(positions[1] - (-5.0)) < 0.001);
+    assert.ok(Math.abs(positions[2] - 0.0) < 0.001);
+    assert.ok(Math.abs(positions[3] - 10.0) < 0.001);
+    assert.ok(Math.abs(positions[4] - 5.0) < 0.001);
+    assert.ok(Math.abs(positions[5] - 20.0) < 0.001);
+
+    const preallocatedOut = new Float32Array(6);
+    const posOut = MeshAssetDecoder.dequantizePositionsToTypedArray(mockPosU16, 2, posMin, posMax, 0, 16, preallocatedOut);
+    assert.equal(posOut, preallocatedOut);
+
+    const mockNormU8 = new Uint8Array([
+        0, 127, 255,
+        255, 127, 0
+    ]);
+    const normals = MeshAssetDecoder.dequantizeNormalsToTypedArray(mockNormU8, 2, [-1, -1, -1], [1, 1, 1], 0, 8);
+    assert.equal(normals.length, 6);
+    assert.ok(Math.abs(normals[0] - (-1.0)) < 0.01);
+    assert.ok(Math.abs(normals[1] - 0.0) < 0.02);
+    assert.ok(Math.abs(normals[2] - 1.0) < 0.01);
+
+    const mockUvU16 = new Uint8Array([
+        0x00, 0x00,  0xFF, 0xFF,
+        0x00, 0x80,  0xFF, 0x7F
+    ]);
+    const uvs = MeshAssetDecoder.dequantizeTexCoordsToTypedArray(mockUvU16, 2, [0, 0], [1, 1]);
+    assert.equal(uvs.length, 4);
+    assert.ok(Math.abs(uvs[0] - 0.0) < 0.001);
+    assert.ok(Math.abs(uvs[1] - 1.0) < 0.001);
+    assert.ok(Math.abs(uvs[2] - 0.5) < 0.01);
+});
+
+test('MeshAssetDecoder stream end and corrupted stream safety checks', () => {
+    const smallBuffer = new Uint8Array([0x01, 0x02, 0x03]);
+    assert.throws(() => {
+        MeshAssetDecoder.dequantizePositionsToTypedArray(smallBuffer, 10, [-1, -1, -1], [1, 1, 1]);
+    }, RangeError);
+
+    assert.throws(() => {
+        MeshAssetDecoder.dequantizePositionsToTypedArray(smallBuffer, -1, [-1, -1, -1], [1, 1, 1]);
+    }, RangeError);
+});
+
+test('MeshAssetDecoder convenience conversion methods and MeshBlockAdapter flat attributes', () => {
+    const vectors = [{ x: 1, y: 2, z: 3 }, { x: 4, y: 5, z: 6 }];
+    const flatPos = MeshAssetDecoder.vector3ArrayToFlat(vectors);
+    assert.equal(flatPos.length, 6);
+    assert.ok(Math.abs(flatPos[0] - 1) < 0.0001);
+    assert.ok(Math.abs(flatPos[5] - 6) < 0.0001);
+
+    const reconstructed = MeshAssetDecoder.flatToVector3Array(flatPos);
+    assert.equal(reconstructed.length, 2);
+    assert.ok(Math.abs(reconstructed[0].x - 1) < 0.0001);
+
+    const uvs = [{ x: 0.1, y: 0.2 }, { x: 0.8, y: 0.9 }];
+    const flatUv = MeshAssetDecoder.vector2ArrayToFlat(uvs);
+    assert.equal(flatUv.length, 4);
+    assert.ok(Math.abs(flatUv[0] - 0.1) < 0.0001);
+
+    const reconstructedUv = MeshAssetDecoder.flatToVector2Array(flatUv);
+    assert.equal(reconstructedUv.length, 2);
+    assert.ok(Math.abs(reconstructedUv[0].x - 0.1) < 0.0001);
+
+    const meshBlock = MeshAssetDecoder.createMeshBlock(
+        DetailLevel.HIGH,
+        flatPos,
+        flatPos,
+        flatUv,
+        []
+    );
+
+    assert.equal(meshBlock.positions, flatPos);
+    assert.equal(meshBlock.positionsFlat, flatPos);
+    assert.equal(meshBlock.normalsFlat, flatPos);
+    assert.equal(meshBlock.texCoordsFlat, flatUv);
+
+    const flatEnsure = MeshAssetDecoder.ensureFlatPositions(meshBlock);
+    assert.equal(flatEnsure, flatPos);
+
+    const vecEnsure = MeshAssetDecoder.ensureVector3Positions(meshBlock);
+    assert.equal(vecEnsure.length, 2);
+    assert.ok(Math.abs(vecEnsure[0].x - 1) < 0.0001);
+});

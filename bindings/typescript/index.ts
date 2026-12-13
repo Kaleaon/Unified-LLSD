@@ -1,10 +1,7 @@
 /**
- * @unified-llsd/viewer - Main Entrypoint
+ * @unified-llsd/viewer - Backwards-compatible re-export entrypoint for @unified-llsd/typescript
  */
 
-export * from './AssetSchemaAdapter.js';
-export * from './LLSD.js';
-export * from './LLSDSerialize.js';
-export * from './MeshAssetDecoder.js';
-export * from './CapabilityClient.js';
-export * from './EventQueueClient.js';
+export * from '@unified-llsd/typescript';
+export { LLSDValue } from './LLSD.js';
+export { LLSDSerialize } from './LLSDSerialize.js';
