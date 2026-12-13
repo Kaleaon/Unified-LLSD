@@ -148,4 +148,16 @@ final class LLSDTests: XCTestCase {
         let parsedNotation = LLSDSerialize.parse(notation)
         XCTAssertEqual(parsedNotation["test"].asInt64(), 123)
     }
+
+    static var allTests = [
+        ("test64BitIntegerHandling", test64BitIntegerHandling),
+        ("testBinaryDateLittleEndian", testBinaryDateLittleEndian),
+        ("testNotationRoundtrip", testNotationRoundtrip),
+        ("testAllElevenTypesXmlRoundtrip", testAllElevenTypesXmlRoundtrip),
+        ("testAllElevenTypesBinaryRoundtrip", testAllElevenTypesBinaryRoundtrip),
+        ("testBinaryShortStringParsing", testBinaryShortStringParsing),
+        ("testXmlEmptyTagVariants", testXmlEmptyTagVariants),
+        ("testNotationComplexRoundtrip", testNotationComplexRoundtrip),
+        ("testAutoDetectParse", testAutoDetectParse),
+    ]
 }
