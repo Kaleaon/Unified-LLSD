@@ -2,6 +2,11 @@ export class LLUUID {
   public readonly bytes: Uint8Array;
 
   public static readonly nullUuid = new LLUUID(new Uint8Array(16));
+  public static readonly NULL = LLUUID.nullUuid;
+
+  public static validate(str: string): boolean {
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
+  }
 
   constructor(bytesOrString?: Uint8Array | string) {
     if (!bytesOrString) {

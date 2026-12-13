@@ -2,28 +2,23 @@
  * Multi-format LLSD Serializer and Parser for Notation, Binary, XML, and JSON.
  */
 
-import { LLSDValue, LLSDType, LLUUID, LLSDDate, LLSDURI, LLSDBinary } from './LLSD.js';
+import {
+    LLSDValue,
+    LLSDType,
+    LLUUID,
+    LLSDDate,
+    LLSDURI,
+    LLSDBinary,
+    LLSDException
+} from './LLSD.js';
 
 export class LLSDSerialize {
     public static readonly BINARY_HEADER = '<?llsd/binary?>';
     public static readonly NOTATION_HEADER = '<?llsd/notation?>';
     public static readonly XML_HEADER = '<?xml';
 
-    public static readonly LLSD_WRAPPER_REGEX = /<llsd>([\s\S]*?)<\/llsd>/i;
-    public static readonly LLSD_TAG_REGEX = /<([a-zA-Z0-9]+)(\s+encoding="([^"]+)")?>|<(undef)\/>/gi;
-
-    private static countSubstrings(str: string, sub: string, start: number, end: number): number {
-        let count = 0;
-        let pos = start;
-        while ((pos = str.indexOf(sub, pos)) !== -1 && pos < end) {
-            const nextChar = str[pos + sub.length];
-            if (!nextChar || '> \t\r\n/'.includes(nextChar)) {
-                count++;
-            }
-            pos += sub.length;
-        }
-        return count;
-    }
+    public static readonly LLSD_WRAPPER_REGEX = /<llsd\b[^>]*>([\s\S]*?)<\/llsd>/i;
+    public static readonly LLSD_TAG_REGEX = /<([a-zA-Z0-9]+)(\s+encoding="([^"]+)")?>|<(undef)\s*\/>/gi;
 
     public static parse(data: string | Uint8Array): LLSDValue {
         if (data instanceof Uint8Array) {
@@ -44,7 +39,7 @@ export class LLSDSerialize {
             const encoder = new TextEncoder();
             return LLSDSerialize.fromBinary(encoder.encode(str));
         }
-        if (trimmed.startsWith(LLSDSerialize.XML_HEADER) || trimmed.startsWith('<llsd>')) {
+        if (trimmed.startsWith(LLSDSerialize.XML_HEADER) || trimmed.startsWith('<llsd')) {
             return LLSDSerialize.fromXML(trimmed);
         }
         if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
@@ -59,15 +54,10 @@ export class LLSDSerialize {
 
     // --- JSON ---
     public static toJSON(value: LLSDValue): string {
-        return JSON.stringify(LLSDSerialize.toJSObject(value), null, 2);
+        return JSON.stringify(LLSDSerialize.toJSONValue(value), null, 2);
     }
 
-    public static fromJSON(jsonStr: string): LLSDValue {
-        const obj = JSON.parse(jsonStr);
-        return LLSDSerialize.fromJSObject(obj);
-    }
-
-    private static toJSObject(val: LLSDValue): any {
+    public static toJSONValue(val: LLSDValue): any {
         switch (val.type) {
             case LLSDType.UNDEFINED: return null;
             case LLSDType.BOOLEAN: return val.asBoolean();
@@ -81,6 +71,35 @@ export class LLSDSerialize {
             case LLSDType.MAP: {
                 const res: Record<string, any> = {};
                 val.asMap.forEach((v, k) => {
+                    res[k] = LLSDSerialize.toJSONValue(v);
+                });
+                return res;
+            }
+            case LLSDType.ARRAY: {
+                return val.asArray.map(item => LLSDSerialize.toJSONValue(item));
+            }
+        }
+    }
+
+    public static fromJSON(jsonStr: string): LLSDValue {
+        const obj = JSON.parse(jsonStr);
+        return LLSDSerialize.fromJSObject(obj);
+    }
+
+    public static toJSObject(val: LLSDValue): any {
+        switch (val.type) {
+            case LLSDType.UNDEFINED: return null;
+            case LLSDType.BOOLEAN: return val.asBoolean();
+            case LLSDType.INTEGER: return val.asInteger();
+            case LLSDType.REAL: return val.asReal();
+            case LLSDType.STRING: return val.asString();
+            case LLSDType.UUID: return val.asUUID().toString();
+            case LLSDType.DATE: return val.asDate().date;
+            case LLSDType.URI: return val.asURI().toString();
+            case LLSDType.BINARY: return val.asBinary().bytes;
+            case LLSDType.MAP: {
+                const res: Record<string, any> = {};
+                val.asMap.forEach((v, k) => {
                     res[k] = LLSDSerialize.toJSObject(v);
                 });
                 return res;
@@ -91,14 +110,17 @@ export class LLSDSerialize {
         }
     }
 
-    private static fromJSObject(obj: any): LLSDValue {
+    public static fromJSObject(obj: any): LLSDValue {
         if (obj === null || obj === undefined) return LLSDValue.undefined();
         if (typeof obj === 'boolean') return LLSDValue.boolean(obj);
         if (typeof obj === 'number') {
             return Number.isInteger(obj) ? LLSDValue.integer(obj) : LLSDValue.real(obj);
         }
+        if (obj instanceof Date) return LLSDValue.date(obj);
+        if (obj instanceof Uint8Array) return LLSDValue.binary(obj);
         if (typeof obj === 'string') {
             if (LLUUID.validate(obj)) return LLSDValue.uuid(obj);
+            if (obj.startsWith('http://') || obj.startsWith('https://')) return LLSDValue.uri(obj);
             return LLSDValue.string(obj);
         }
         if (Array.isArray(obj)) {
@@ -118,8 +140,8 @@ export class LLSDSerialize {
     public static toNotation(val: LLSDValue): string {
         switch (val.type) {
             case LLSDType.UNDEFINED: return '!';
-            case LLSDType.BOOLEAN: return val.asBoolean() ? '1' : '0';
-            case LLSDType.INTEGER: return `i${val.asInteger()}`;
+            case LLSDType.BOOLEAN: return val.asBoolean() ? 'true' : 'false';
+            case LLSDType.INTEGER: return `i${val.asBigInt()}`;
             case LLSDType.REAL: return `r${val.asReal()}`;
             case LLSDType.STRING: return `'${val.asString().replace(/'/g, "\\'")}'`;
             case LLSDType.UUID: return `u${val.asUUID().toString()}`;
@@ -180,7 +202,7 @@ export class LLSDSerialize {
                 while (index < str.length && /[-0-9]/.test(str[index])) {
                     numStr += str[index++];
                 }
-                return LLSDValue.integer(parseInt(numStr, 10));
+                return LLSDValue.integer(BigInt(numStr || '0'));
             }
             if (ch === 'r') {
                 index++;
@@ -338,6 +360,15 @@ export class LLSDSerialize {
                 buf.set(strBytes, 5);
                 return buf;
             }
+            case LLSDType.URI: {
+                const uriBytes = new TextEncoder().encode(val.asURI().toString());
+                const buf = new Uint8Array(5 + uriBytes.length);
+                const view = new DataView(buf.buffer);
+                view.setUint8(0, 0x6C); // 'l'
+                view.setUint32(1, uriBytes.length, false); // Length big endian
+                buf.set(uriBytes, 5);
+                return buf;
+            }
             case LLSDType.BINARY: {
                 const bin = val.asBinary().bytes;
                 const buf = new Uint8Array(5 + bin.length);
@@ -355,7 +386,7 @@ export class LLSDSerialize {
                 return new Uint8Array(buf);
             }
             case LLSDType.MAP: {
-                const chunks: Uint8Array[] = [new Uint8Array([0x7B]), new Uint8Array(4)]; // '{' + count placeholder
+                const chunks: Uint8Array[] = [new Uint8Array([0x7B]), new Uint8Array(4)];
                 const mapObj = val.asMap;
                 let totalLen = 5;
                 let count = 0;
@@ -395,7 +426,7 @@ export class LLSDSerialize {
             }
             case LLSDType.ARRAY: {
                 const arr = val.asArray;
-                const chunks: Uint8Array[] = [new Uint8Array([0x5B]), new Uint8Array(4)]; // '[' + count
+                const chunks: Uint8Array[] = [new Uint8Array([0x5B]), new Uint8Array(4)];
                 let totalLen = 5;
 
                 arr.forEach(v => {
@@ -431,7 +462,8 @@ export class LLSDSerialize {
         const headerStr = new TextDecoder('ascii').decode(data.subarray(0, 16));
         if (headerStr.startsWith(LLSDSerialize.BINARY_HEADER)) {
             offset = LLSDSerialize.BINARY_HEADER.length;
-            if (data[offset] === 0x0A) offset++; // skip newline
+            if (data[offset] === 0x0D) offset++; // skip \r
+            if (data[offset] === 0x0A) offset++; // skip \n
         }
 
         const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
@@ -444,8 +476,12 @@ export class LLSDSerialize {
                 case 0x21: // '!'
                     return LLSDValue.undefined();
                 case 0x30: // '0'
+                case 0x66: // 'f'
+                case 0x46: // 'F'
                     return LLSDValue.boolean(false);
                 case 0x31: // '1'
+                case 0x74: // 't'
+                case 0x54: // 'T'
                     return LLSDValue.boolean(true);
                 case 0x69: { // 'i'
                     const val = view.getInt32(offset, false);
@@ -480,6 +516,13 @@ export class LLSDSerialize {
                     const sec = view.getFloat64(offset, true); // LE double
                     offset += 8;
                     return LLSDValue.date(sec);
+                }
+                case 0x6C: { // 'l'
+                    const len = view.getUint32(offset, false);
+                    offset += 4;
+                    const uriStr = new TextDecoder('utf-8').decode(data.subarray(offset, offset + len));
+                    offset += len;
+                    return LLSDValue.uri(uriStr);
                 }
                 case 0x7B: { // '{'
                     const count = view.getUint32(offset, false);
@@ -524,20 +567,30 @@ export class LLSDSerialize {
     private static encodeXMLValue(val: LLSDValue, indentLevel: number): string {
         const ind = ' '.repeat(indentLevel);
         switch (val.type) {
-            case LLSDType.UNDEFINED: return `${ind}<undef/>`;
+            case LLSDType.UNDEFINED: return `${ind}<undef />`;
             case LLSDType.BOOLEAN: return `${ind}<boolean>${val.asBoolean()}</boolean>`;
-            case LLSDType.INTEGER: return `${ind}<integer>${val.asInteger()}</integer>`;
-            case LLSDType.REAL: return `${ind}<real>${val.asReal()}</real>`;
-            case LLSDType.STRING: return `${ind}<string>${val.asString()}</string>`;
+            case LLSDType.INTEGER: return `${ind}<integer>${val.asBigInt()}</integer>`;
+            case LLSDType.REAL: {
+                const r = val.asReal();
+                if (isNaN(r)) return `${ind}<real>nan</real>`;
+                if (!isFinite(r)) return `${ind}<real>${r > 0 ? 'inf' : '-inf'}</real>`;
+                return `${ind}<real>${r}</real>`;
+            }
+            case LLSDType.STRING: return `${ind}<string>${LLSDSerialize.xmlEscape(val.asString())}</string>`;
             case LLSDType.UUID: return `${ind}<uuid>${val.asUUID().toString()}</uuid>`;
             case LLSDType.DATE: return `${ind}<date>${val.asDate().toISOString()}</date>`;
-            case LLSDType.URI: return `${ind}<uri>${val.asURI().toString()}</uri>`;
+            case LLSDType.URI: return `${ind}<uri>${LLSDSerialize.xmlEscape(val.asURI().toString())}</uri>`;
             case LLSDType.BINARY: return `${ind}<binary encoding="base64">${val.asBinary().toBase64()}</binary>`;
             case LLSDType.MAP: {
                 const lines: string[] = [`${ind}<map>`];
                 val.asMap.forEach((v, k) => {
-                    lines.push(`${ind}  <key>${k}</key>`);
-                    lines.push(LLSDSerialize.encodeXMLValue(v, indentLevel + 2));
+                    if (v.type === LLSDType.MAP || v.type === LLSDType.ARRAY) {
+                        lines.push(`${ind}  <key>${LLSDSerialize.xmlEscape(k)}</key>`);
+                        lines.push(LLSDSerialize.encodeXMLValue(v, indentLevel + 2));
+                    } else {
+                        const valXml = LLSDSerialize.encodeXMLValue(v, 0).trim();
+                        lines.push(`${ind}  <key>${LLSDSerialize.xmlEscape(k)}</key>${valXml}`);
+                    }
                 });
                 lines.push(`${ind}</map>`);
                 return lines.join('\n');
@@ -553,105 +606,282 @@ export class LLSDSerialize {
         }
     }
 
+    private static xmlEscape(s: string): string {
+        return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    private static xmlUnescape(s: string): string {
+        return s
+            .replace(/&quot;/g, '"')
+            .replace(/&apos;/g, "'")
+            .replace(/&gt;/g, '>')
+            .replace(/&lt;/g, '<')
+            .replace(/&amp;/g, '&');
+    }
+
     public static fromXML(xmlStr: string): LLSDValue {
-        LLSDSerialize.LLSD_WRAPPER_REGEX.lastIndex = 0;
-        LLSDSerialize.LLSD_TAG_REGEX.lastIndex = 0;
-        let contentStr = xmlStr;
-        const llsdMatch = LLSDSerialize.LLSD_WRAPPER_REGEX.exec(xmlStr);
+        if (!xmlStr || !xmlStr.trim()) {
+            throw new LLSDException('Empty XML string');
+        }
+        const clean = xmlStr.trim();
+
+        const llsdMatch = LLSDSerialize.LLSD_WRAPPER_REGEX.exec(clean);
+        let contentStr: string;
         if (llsdMatch) {
-            contentStr = llsdMatch[1];
+            contentStr = llsdMatch[1].trim();
+        } else if (clean.includes('<llsd')) {
+            // Self-closing <llsd/> or empty <llsd />
+            if (/^<\?xml[\s\S]*?\?>\s*<llsd\s*\/>$|^<llsd\s*\/>$/i.test(clean)) {
+                return LLSDValue.undefined();
+            }
+            throw new LLSDException('Invalid LLSD XML: unclosed <llsd> root element');
+        } else {
+            // Support unwrapped LLSD XML nodes (e.g. <map>...</map>)
+            contentStr = clean.replace(/^<\?xml[\s\S]*?\?>\s*/i, '').trim();
         }
 
-        function parseXmlNodes(str: string): { mapEntries: Record<string, LLSDValue>; arrayItems: LLSDValue[] } {
-            LLSDSerialize.LLSD_TAG_REGEX.lastIndex = 0;
-            const mapEntries: Record<string, LLSDValue> = {};
-            const arrayItems: LLSDValue[] = [];
-            let currentKey: string | null = null;
-            let pos = 0;
+        if (!contentStr) {
+            return LLSDValue.undefined();
+        }
 
-            for (const match of str.matchAll(LLSDSerialize.LLSD_TAG_REGEX)) {
-                if (match.index < pos) continue;
+        return LLSDSerialize.parseXmlNode(contentStr);
+    }
 
-                const tagName = (match[1] || match[4] || '').toLowerCase();
-                const headerEnd = match.index + match[0].length;
+    private static findMatchingEndTag(xml: string, tagName: string, startPos: number): number {
+        const lowerXml = xml.toLowerCase();
+        const tag = tagName.toLowerCase();
+        const openPrefix = `<${tag}`;
+        const closeTag = `</${tag}>`;
 
-                if (tagName === 'undef') {
-                    pos = headerEnd;
-                    const value = LLSDValue.undefined();
-                    if (currentKey !== null) {
-                        mapEntries[currentKey] = value;
-                        currentKey = null;
-                    } else {
-                        arrayItems.push(value);
-                    }
-                    continue;
-                }
+        let depth = 1;
+        let pos = startPos;
 
-                const closeTag = '</' + tagName + '>';
-                let contentEnd = -1;
+        while (pos < xml.length) {
+            const nextOpen = lowerXml.indexOf(openPrefix, pos);
+            const nextClose = lowerXml.indexOf(closeTag, pos);
 
-                if (tagName === 'map' || tagName === 'array') {
-                    const openTag = '<' + tagName;
-                    let extra = 1;
-                    let searchPos = headerEnd;
-                    while (extra > 0) {
-                        const nextClose = str.indexOf(closeTag, searchPos);
-                        if (nextClose === -1) break;
-                        extra += LLSDSerialize.countSubstrings(str, openTag, searchPos, nextClose) - 1;
-                        searchPos = nextClose + closeTag.length;
-                        if (extra === 0) contentEnd = nextClose;
-                    }
-                } else {
-                    contentEnd = str.indexOf(closeTag, headerEnd);
-                }
+            if (nextClose === -1) return -1;
 
-                if (contentEnd === -1) break;
-
-                const content = str.substring(headerEnd, contentEnd).trim();
-                pos = contentEnd + closeTag.length;
-
-                if (tagName === 'key') {
-                    currentKey = content;
-                    continue;
-                }
-
-                let value: LLSDValue = LLSDValue.undefined();
-                switch (tagName) {
-                    case 'undef': value = LLSDValue.undefined(); break;
-                    case 'boolean': value = LLSDValue.boolean(content === 'true' || content === '1'); break;
-                    case 'integer': value = LLSDValue.integer(parseInt(content, 10)); break;
-                    case 'real': value = LLSDValue.real(parseFloat(content)); break;
-                    case 'string': value = LLSDValue.string(content); break;
-                    case 'uuid': value = LLSDValue.uuid(content); break;
-                    case 'date': value = LLSDValue.date(content); break;
-                    case 'uri': value = LLSDValue.uri(content); break;
-                    case 'binary': value = LLSDValue.binary(LLSDBinary.fromBase64(content)); break;
-                    case 'map': {
-                        const parsed = parseXmlNodes(content);
-                        value = LLSDValue.map(parsed.mapEntries);
-                        break;
-                    }
-                    case 'array': {
-                        const parsed = parseXmlNodes(content);
-                        value = LLSDValue.array(parsed.arrayItems);
-                        break;
+            if (nextOpen !== -1 && nextOpen < nextClose) {
+                const charAfter = lowerXml[nextOpen + openPrefix.length];
+                if (charAfter === '>' || charAfter === '/' || /\s/.test(charAfter)) {
+                    const tagHeadEnd = lowerXml.indexOf('>', nextOpen);
+                    if (tagHeadEnd !== -1) {
+                        if (lowerXml[tagHeadEnd - 1] !== '/') {
+                            depth++;
+                        }
+                        pos = tagHeadEnd + 1;
+                        continue;
                     }
                 }
+                pos = nextOpen + openPrefix.length;
+            } else {
+                depth--;
+                if (depth === 0) {
+                    return nextClose + closeTag.length;
+                }
+                pos = nextClose + closeTag.length;
+            }
+        }
+        return -1;
+    }
 
-                if (currentKey !== null) {
-                    mapEntries[currentKey] = value;
-                    currentKey = null;
-                } else {
-                    arrayItems.push(value);
+    private static parseXmlNode(xmlSegment: string): LLSDValue {
+        const seg = xmlSegment.trim();
+        if (!seg) return LLSDValue.undefined();
+
+        if (!seg.startsWith('<')) {
+            throw new LLSDException(`XML Parse Error: Failed to parse LLSD XML element: ${seg}`);
+        }
+
+        const tagEnd = seg.indexOf('>');
+        if (tagEnd === -1) {
+            throw new LLSDException(`XML Parse Error: Failed to parse LLSD XML element: ${seg}`);
+        }
+
+        const tagHead = seg.substring(1, tagEnd).trim();
+        const tagNameMatch = /^([a-zA-Z0-9_]+)/.exec(tagHead);
+        if (!tagNameMatch) {
+            throw new LLSDException(`XML Parse Error: Failed to parse LLSD XML element: ${seg}`);
+        }
+
+        const tagName = tagNameMatch[1].toLowerCase();
+        const isSelfClosing = tagHead.endsWith('/');
+
+        let innerContent = '';
+        if (!isSelfClosing) {
+            const closeTag = `</${tagName}>`;
+            const matchEnd = LLSDSerialize.findMatchingEndTag(seg, tagName, tagEnd + 1);
+            if (matchEnd === -1 || !seg.toLowerCase().endsWith(closeTag)) {
+                throw new LLSDException(`XML Parse Error: Failed to parse LLSD XML element: ${seg}`);
+            }
+            innerContent = seg.substring(tagEnd + 1, matchEnd - closeTag.length);
+        }
+
+        switch (tagName) {
+            case 'undef':
+                return LLSDValue.undefined();
+
+            case 'boolean': {
+                if (isSelfClosing) return LLSDValue.boolean(false);
+                const lower = innerContent.trim().toLowerCase();
+                return LLSDValue.boolean(lower === 'true' || lower === '1');
+            }
+
+            case 'integer': {
+                if (isSelfClosing) return LLSDValue.integer(0);
+                const strVal = innerContent.trim();
+                if (/[^0-9\-]/.test(strVal)) {
+                    throw new LLSDException(`Invalid integer value: ${strVal}`);
+                }
+                const num = parseInt(strVal, 10);
+                if (isNaN(num)) {
+                    throw new LLSDException(`Invalid integer value: ${strVal}`);
+                }
+                return LLSDValue.integer(num);
+            }
+
+            case 'real': {
+                if (isSelfClosing) return LLSDValue.real(0);
+                const lower = innerContent.trim().toLowerCase();
+                if (lower === 'nan') return LLSDValue.real(NaN);
+                if (lower === 'inf' || lower === '+inf') return LLSDValue.real(Infinity);
+                if (lower === '-inf') return LLSDValue.real(-Infinity);
+                const num = parseFloat(lower);
+                if (isNaN(num)) {
+                    throw new LLSDException(`Invalid real value: ${lower}`);
+                }
+                return LLSDValue.real(num);
+            }
+
+            case 'string':
+                return LLSDValue.string(LLSDSerialize.xmlUnescape(innerContent));
+
+            case 'uuid': {
+                const strVal = innerContent.trim();
+                if (isSelfClosing || !strVal) return LLSDValue.uuid(LLUUID.nullUuid);
+                if (!LLUUID.validate(strVal)) {
+                    throw new LLSDException(`Invalid UUID value: ${strVal}`);
+                }
+                return LLSDValue.uuid(strVal);
+            }
+
+            case 'date': {
+                const strVal = innerContent.trim();
+                if (isSelfClosing || !strVal) return LLSDValue.date(new Date(0));
+                let d = new Date(strVal);
+                if (isNaN(d.getTime()) && strVal.endsWith('Z')) {
+                    d = new Date(strVal.replace(/Z$/i, ''));
+                }
+                if (isNaN(d.getTime())) {
+                    throw new LLSDException(`Invalid date value: ${strVal}`);
+                }
+                return LLSDValue.date(d);
+            }
+
+            case 'uri': {
+                const strVal = innerContent.trim();
+                if (isSelfClosing || !strVal) return LLSDValue.uri('');
+                const unescapedUri = LLSDSerialize.xmlUnescape(strVal);
+                try {
+                    new URL(unescapedUri);
+                } catch (e: any) {
+                    throw new LLSDException(`Invalid URI value: ${unescapedUri}`, e);
+                }
+                return LLSDValue.uri(unescapedUri);
+            }
+
+            case 'binary': {
+                if (isSelfClosing || !innerContent) return LLSDValue.binary(new Uint8Array(0));
+                const cleanB64 = innerContent.replace(/\s+/g, '');
+                if (/[^A-Za-z0-9+/=]/.test(cleanB64)) {
+                    throw new LLSDException(`Invalid binary data: ${innerContent}`);
+                }
+                try {
+                    return LLSDValue.binary(LLSDBinary.fromBase64(cleanB64));
+                } catch (e: any) {
+                    throw new LLSDException(`Invalid binary data: ${innerContent}`, e);
                 }
             }
 
-            return { mapEntries, arrayItems };
-        }
+            case 'map': {
+                const mapEntries: Record<string, LLSDValue> = {};
+                let pos = 0;
+                let currentKey: string | null = null;
 
-        const root = parseXmlNodes(contentStr);
-        if (Object.keys(root.mapEntries).length > 0) return LLSDValue.map(root.mapEntries);
-        if (root.arrayItems.length > 0) return root.arrayItems[0];
-        return LLSDValue.undefined();
+                while (pos < innerContent.length) {
+                    const nextTagStart = innerContent.indexOf('<', pos);
+                    if (nextTagStart === -1) break;
+
+                    const tagEnd = innerContent.indexOf('>', nextTagStart);
+                    if (tagEnd === -1) break;
+
+                    const tagHead = innerContent.substring(nextTagStart + 1, tagEnd).trim();
+                    const tagNameMatch = /^([a-zA-Z0-9_]+)/.exec(tagHead);
+                    if (!tagNameMatch) break;
+
+                    const childTagName = tagNameMatch[1].toLowerCase();
+                    const isSelfClose = tagHead.endsWith('/');
+
+                    let nodeEnd = tagEnd + 1;
+                    if (!isSelfClose) {
+                        const matchEnd = LLSDSerialize.findMatchingEndTag(innerContent, childTagName, tagEnd + 1);
+                        if (matchEnd !== -1) {
+                            nodeEnd = matchEnd;
+                        }
+                    }
+
+                    const elementXml = innerContent.substring(nextTagStart, nodeEnd);
+                    pos = nodeEnd;
+
+                    if (childTagName === 'key') {
+                        currentKey = LLSDSerialize.xmlUnescape(elementXml.replace(/^<key[^>]*>/i, '').replace(/<\/key>$/i, '').trim());
+                    } else if (currentKey !== null) {
+                        mapEntries[currentKey] = LLSDSerialize.parseXmlNode(elementXml);
+                        currentKey = null;
+                    }
+                }
+
+                return LLSDValue.map(mapEntries);
+            }
+
+            case 'array': {
+                const arrayItems: LLSDValue[] = [];
+                let pos = 0;
+
+                while (pos < innerContent.length) {
+                    const nextTagStart = innerContent.indexOf('<', pos);
+                    if (nextTagStart === -1) break;
+
+                    const tagEnd = innerContent.indexOf('>', nextTagStart);
+                    if (tagEnd === -1) break;
+
+                    const tagHead = innerContent.substring(nextTagStart + 1, tagEnd).trim();
+                    const tagNameMatch = /^([a-zA-Z0-9_]+)/.exec(tagHead);
+                    if (!tagNameMatch) break;
+
+                    const childTagName = tagNameMatch[1].toLowerCase();
+                    const isSelfClose = tagHead.endsWith('/');
+
+                    let nodeEnd = tagEnd + 1;
+                    if (!isSelfClose) {
+                        const matchEnd = LLSDSerialize.findMatchingEndTag(innerContent, childTagName, tagEnd + 1);
+                        if (matchEnd !== -1) {
+                            nodeEnd = matchEnd;
+                        }
+                    }
+
+                    const elementXml = innerContent.substring(nextTagStart, nodeEnd);
+                    pos = nodeEnd;
+
+                    arrayItems.push(LLSDSerialize.parseXmlNode(elementXml));
+                }
+
+                return LLSDValue.array(arrayItems);
+            }
+
+            default:
+                throw new LLSDException(`Unknown LLSD element type: ${tagName}`);
+        }
     }
 }
