@@ -6,9 +6,11 @@ on:
   pull_request:
     branches: [ main, master ]
 
+permissions: read-all
+
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   conformance-tests:
@@ -50,7 +52,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run Tests
-        run: ./gradlew test --stacktrace
+        run: ./gradlew :kotlin:test --stacktrace
 
       - name: Verify Protocol Conformance
         run: python3 tools/verify_llsd_conformance.py
@@ -118,3 +120,18 @@ jobs:
         run: |
           cd swift
           swift test
+
+  typescript-sdk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Dependencies
+        run: npm ci
+        working-directory: typescript
+      - name: Run TypeScript SDK Tests
+        run: npm test
+        working-directory: typescript

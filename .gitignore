@@ -27,3 +27,6 @@ target/
 *.dylib
 .build/
 .dart_tool/
+__pycache__/
+*.pyc
+Unified-LLSD
