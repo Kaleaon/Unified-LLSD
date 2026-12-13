@@ -249,6 +249,7 @@ test('MeshAssetDecoder accessibilityProps adapter extension', () => {
         [],
         [],
         [],
+        undefined,
         accessProps
     );
 

@@ -298,10 +298,59 @@ export class MeshAssetDecoder {
     }
 
     /**
+     * Generate structured ARIA label for a joint index and optional human-readable joint name.
+     */
+    public static getJointAriaLabel(jointIndex: number, jointName?: string): string {
+        if (jointName && jointName.trim().length > 0) {
+            return jointName;
+        }
+        return `Joint ${jointIndex}`;
+    }
+
+    /**
+     * Create a JointInfluence structure with programmatic ARIA label metadata.
+     */
+    public static createJointInfluence(
+        jointIndex: number,
+        weight: number,
+        jointName?: string,
+        ariaLabel?: string
+    ): JointInfluence {
+        const resolvedLabel = ariaLabel || MeshAssetDecoder.getJointAriaLabel(jointIndex, jointName);
+        const influence: JointInfluence = {
+            jointIndex,
+            weight,
+            ariaLabel: resolvedLabel
+        };
+        if (jointName !== undefined) {
+            influence.jointName = jointName;
+        }
+        return influence;
+    }
+
+    /**
+     * Annotate joint influences array with joint names and accessible ARIA labels.
+     */
+    public static decorateJointInfluences(
+        influences: JointInfluence[],
+        jointNames?: Record<number, string> | string[]
+    ): JointInfluence[] {
+        return influences.map(inf => {
+            const name = inf.jointName ?? (jointNames ? (Array.isArray(jointNames) ? jointNames[inf.jointIndex] : jointNames[inf.jointIndex]) : undefined);
+            return MeshAssetDecoder.createJointInfluence(inf.jointIndex, inf.weight, name, inf.ariaLabel);
+        });
+    }
+
+    /**
      * Decode rigged mesh joint influences from binary data.
      * Supports extended skeletons with up to 256 joints (0..255) and 0xFFFF sentinel.
+     * Annotates parsed joint influences with human-readable names and ARIA labels.
      */
-    public static parseJointInfluences(buffer: Uint8Array, offset: number = 0): { jointInfluences: JointInfluence[]; bytesRead: number } {
+    public static parseJointInfluences(
+        buffer: Uint8Array,
+        offset: number = 0,
+        jointNames?: Record<number, string> | string[]
+    ): { jointInfluences: JointInfluence[]; bytesRead: number } {
         const influences: JointInfluence[] = [];
         let cur = offset;
 
@@ -320,10 +369,10 @@ export class MeshAssetDecoder {
             const uint16Weight = (b1 << 8) | b0;
             const weight = uint16Weight / 65535.0;
 
-            influences.push({
-                jointIndex: jointIdx,
-                weight: weight
-            });
+            const name = jointNames ? (Array.isArray(jointNames) ? jointNames[jointIdx] : jointNames[jointIdx]) : undefined;
+            const influence = MeshAssetDecoder.createJointInfluence(jointIdx, weight, name);
+
+            influences.push(influence);
         }
 
         return {
@@ -341,9 +390,10 @@ export class MeshAssetDecoder {
         rotation: number = 0.0,
         offsetX: number = 0.0,
         offsetY: number = 0.0,
-        tight: boolean = false
+        tight: boolean = false,
+        ariaLabel?: string
     ): Float32Array {
-        const adapter = new TextureTransformAdapter(scaleX, scaleY, rotation, offsetX, offsetY);
+        const adapter = new TextureTransformAdapter(scaleX, scaleY, rotation, offsetX, offsetY, ariaLabel);
         return tight ? adapter.getPackedTight() : adapter.getPacked();
     }
 
@@ -368,7 +418,7 @@ export class MeshAssetDecoder {
     }
 
     /**
-     * Create mesh block adapter structure.
+     * Create mesh block adapter structure with decorated joint influences.
      */
     public static createMeshBlock(
         lod: DetailLevel,
@@ -376,11 +426,13 @@ export class MeshAssetDecoder {
         normals: Vector3[] | Float32Array,
         texCoords: Vector2[] | Float32Array,
         jointInfluences: JointInfluence[],
+        jointNames?: Record<number, string> | string[],
         accessibilityProps?: IAccessibleControlProps
     ): MeshBlockAdapter {
         const positionsFlat = positions instanceof Float32Array ? positions : MeshAssetDecoder.vector3ArrayToFlat(positions);
         const normalsFlat = normals instanceof Float32Array ? normals : MeshAssetDecoder.vector3ArrayToFlat(normals);
         const texCoordsFlat = texCoords instanceof Float32Array ? texCoords : MeshAssetDecoder.vector2ArrayToFlat(texCoords);
+        const decoratedInfluences = MeshAssetDecoder.decorateJointInfluences(jointInfluences, jointNames);
 
         return {
             lod,
@@ -388,7 +440,7 @@ export class MeshAssetDecoder {
             positions,
             normals,
             texCoords,
-            jointInfluences,
+            jointInfluences: decoratedInfluences,
             positionsFlat,
             normalsFlat,
             texCoordsFlat,
