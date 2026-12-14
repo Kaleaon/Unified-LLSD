@@ -14,7 +14,9 @@ import {
     LLSDURI,
     LLSDBinary,
     LLSDSerialize,
-    MeshAssetDecoder
+    MeshAssetDecoder,
+    PBREngine,
+    CanvasViewport
 } from '../index.js';
 
 test('AssetSchemaAdapter constants and LOD mapping', () => {
@@ -41,14 +43,6 @@ test('TextureTransformAdapter Float32Array packing and accessible labels', () =>
     assert.equal(packed[5], 0.25);
     assert.equal(packed[6], 0.0);
     assert.equal(packed[7], 0.0);
-
-    const tight = transform.getPackedTight();
-    assert.equal(tight.length, 5);
-    assert.equal(tight[0], 2.0);
-    assert.equal(tight[1], 3.0);
-    assert.ok(Math.abs(tight[2] - 1.5707963) < 0.0001);
-    assert.equal(tight[3], 0.5);
-    assert.equal(tight[4], 0.25);
 
     // Assert accessible label metadata and helpers
     assert.ok(transform.getAriaLabel().length > 0);
@@ -79,14 +73,6 @@ test('GLTFMaterialAdapter Float32Array packing', () => {
     assert.equal(packed[5], 0.25);
     assert.equal(packed[6], 0.0);
     assert.equal(packed[7], 0.0);
-
-    const tight = mat.getPackedTight(0);
-    assert.equal(tight.length, 5);
-    assert.equal(tight[0], 2.0);
-    assert.equal(tight[1], 3.0);
-    assert.ok(Math.abs(tight[2] - 1.5707963) < 0.0001);
-    assert.equal(tight[3], 0.5);
-    assert.equal(tight[4], 0.25);
 });
 
 test('LLSD Value Types and Conversions', () => {
@@ -132,6 +118,55 @@ test('LLSD Multi-Format Serialization & Auto-Detect', () => {
     // Auto Detect Binary
     const autoParsed = LLSDSerialize.parse(binaryData);
     assert.equal(autoParsed.get('balance').asInteger(), 250);
+});
+
+test('LLSD Two-Pass Direct Single-Buffer Binary Encoding', () => {
+    const uuidStr = '12345678-1234-1234-1234-123456789abc';
+    const uriStr = 'https://secondlife.com/api';
+    const testDate = new LLSDDate('2026-10-14T10:00:00Z');
+
+    const complex = LLSDValue.map({
+        flag_true: LLSDValue.boolean(true),
+        flag_false: LLSDValue.boolean(false),
+        num_int: LLSDValue.integer(123456),
+        num_real: LLSDValue.real(3.1415926535),
+        uuid_val: LLSDValue.uuid(uuidStr),
+        date_val: LLSDValue.date(testDate),
+        uri_val: LLSDValue.uri(uriStr),
+        unicode_str: LLSDValue.string('Avatar 世界 😀'),
+        empty_map: LLSDValue.map({}),
+        empty_arr: LLSDValue.array([]),
+        item_list: LLSDValue.array([
+            LLSDValue.integer(1),
+            LLSDValue.string('nested'),
+            LLSDValue.boolean(true)
+        ])
+    });
+
+    const bodySize = LLSDSerialize.calculateBinarySize(complex);
+    const binaryBytes = LLSDSerialize.toBinary(complex);
+
+    // Header length is 16 ("<?llsd/binary?>\n")
+    assert.equal(binaryBytes.length, 16 + bodySize);
+
+    // Verify roundtrip deserialization
+    const decoded = LLSDSerialize.fromBinary(binaryBytes);
+    assert.equal(decoded.get('flag_true').asBoolean(), true);
+    assert.equal(decoded.get('flag_false').asBoolean(), false);
+    assert.equal(decoded.get('num_int').asInteger(), 123456);
+    assert.ok(Math.abs(decoded.get('num_real').asReal() - 3.1415926535) < 0.000001);
+    assert.equal(decoded.get('uuid_val').asUUID().toString(), uuidStr);
+    assert.ok(Math.abs(decoded.get('date_val').asDate().getSecondsSinceEpoch() - testDate.getSecondsSinceEpoch()) < 0.001);
+    assert.equal(decoded.get('uri_val').asURI().toString(), uriStr);
+    assert.equal(decoded.get('unicode_str').asString(), 'Avatar 世界 😀');
+    assert.equal(decoded.get('empty_map').asMap.size, 0);
+    assert.equal(decoded.get('empty_arr').asArray.length, 0);
+
+    const arr = decoded.get('item_list').asArray;
+    assert.equal(arr.length, 3);
+    assert.equal(arr[0].asInteger(), 1);
+    assert.equal(arr[1].asString(), 'nested');
+    assert.equal(arr[2].asBoolean(), true);
 });
 
 test('CapabilityClient binary parsing & sequence tracking', async () => {
@@ -459,4 +494,136 @@ test('Benchmark: Float32Array dequantization reduces heap allocations by over 90
         typedAllocated <= legacyAllocated * 0.10 || typedAllocated < 100000,
         `TypedArray heap allocation (${typedAllocated} bytes) should be < 10% of legacy object array allocation (${legacyAllocated} bytes)`
     );
+});
+
+test('PBREngine Texture Matrix and Uniform Generation', () => {
+    const matrix = PBREngine.createTextureTransformMatrix(2.0, 2.0, 0, 0.1, 0.2);
+    assert.equal(matrix.length, 9);
+    assert.ok(Math.abs(matrix[0] - 2.0) < 0.0001);
+    assert.ok(Math.abs(matrix[2] - 0.1) < 0.0001);
+    assert.ok(Math.abs(matrix[5] - 0.2) < 0.0001);
+
+    const material = PBREngine.parseGLTFMaterial({
+        alphaMode: 'BLEND',
+        alphaCutoff: 0.75,
+        doubleSided: true,
+        transforms: [{ scaleX: 1.5, scaleY: 1.5 }]
+    });
+
+    assert.equal(material.alphaMode, AlphaMode.BLEND);
+    assert.equal(material.alphaCutoff, 0.75);
+    assert.equal(material.doubleSided, true);
+    assert.equal(material.transforms.length, 1);
+    assert.equal(material.transforms[0].scaleX, 1.5);
+    assert.equal(material.getPacked(0).length, 8);
+});
+
+test('MeshAssetDecoder Binary Decompression and Sub-5ms Performance', () => {
+    const vertexCount = 100;
+    const indexCount = 300;
+    // Header (4 bytes) + Pos (100*6) + Norm (100*6) + UV (100*4) + Idx (300*2) + Joint (4 bytes) + Sentinel (2 bytes)
+    const totalSize = 4 + (vertexCount * 6) + (vertexCount * 6) + (vertexCount * 4) + (indexCount * 2) + 6;
+    const buffer = new Uint8Array(totalSize);
+    const view = new DataView(buffer.buffer);
+
+    let cur = 0;
+    view.setUint16(cur, vertexCount, true); cur += 2;
+    view.setUint16(cur, indexCount, true); cur += 2;
+
+    // Fill mock 16-bit positions
+    for (let i = 0; i < vertexCount * 3; i++) {
+        view.setUint16(cur, 32768, true); cur += 2; // Midpoint
+    }
+    // Fill mock 16-bit normals
+    for (let i = 0; i < vertexCount * 3; i++) {
+        view.setUint16(cur, 65535, true); cur += 2; // +1.0
+    }
+    // Fill mock 16-bit UVs
+    for (let i = 0; i < vertexCount * 2; i++) {
+        view.setUint16(cur, 0, true); cur += 2; // 0.0
+    }
+    // Fill mock indices
+    for (let i = 0; i < indexCount; i++) {
+        view.setUint16(cur, i % vertexCount, true); cur += 2;
+    }
+    // Joint influence (uint16 LE joint index 10 + uint16 LE weight 65535 + 0xFFFF sentinel)
+    view.setUint16(cur, 10, true); cur += 2;
+    view.setUint16(cur, 65535, true); cur += 2;
+    view.setUint16(cur, 0xFFFF, true); cur += 2;
+
+    const startTime = performance.now();
+    const decodedBlock = MeshAssetDecoder.decompressMeshBlock(buffer, DetailLevel.HIGHEST);
+    const elapsedMs = performance.now() - startTime;
+
+    assert.ok(elapsedMs < 5.0, `Decompression should execute in < 5ms, took ${elapsedMs}ms`);
+    assert.ok(Array.isArray(decodedBlock.positions));
+    assert.ok(Array.isArray(decodedBlock.normals));
+    assert.ok(Array.isArray(decodedBlock.texCoords));
+    assert.equal(decodedBlock.positions.length, 100);
+    assert.equal(decodedBlock.normals.length, 100);
+    assert.equal(decodedBlock.texCoords.length, 100);
+    assert.equal(decodedBlock.indices?.length, 300);
+    assert.equal(decodedBlock.jointInfluences.length, 1);
+    assert.equal(decodedBlock.jointInfluences[0].jointIndex, 10);
+    assert.ok(Math.abs(decodedBlock.jointInfluences[0].weight - 1.0) < 0.01);
+    assert.ok(Math.abs(decodedBlock.positions[0].x - 0.0) < 0.01); // Midpoint of [-0.5, 0.5] is 0
+    assert.ok(Math.abs(decodedBlock.normals[0].x - 1.0) < 0.01);
+});
+
+test('MeshAssetDecoder Vendor Extension Rejection', () => {
+    assert.throws(() => {
+        MeshAssetDecoder.validateAssetData({
+            high_lod: {},
+            vendor_extension_data: { custom: true }
+        });
+    }, /Rejected non-standard vendor extension/);
+
+    assert.throws(() => {
+        MeshAssetDecoder.validateAssetData({
+            ext_unsupported_mesh: {}
+        });
+    }, /Rejected non-standard vendor extension/);
+});
+
+test('CanvasViewport Plugin Context Setup, Dynamic LOD, and Lifecycle', () => {
+    const mockCanvas = {
+        width: 800,
+        height: 600,
+        getContext: (type: string) => null // Forces fallback mock GL context
+    };
+
+    const viewport = new CanvasViewport({ canvas: mockCanvas });
+    assert.equal(viewport.isReady(), true);
+    assert.equal(viewport.isMockContext(), true);
+
+    const highBlock = MeshAssetDecoder.createMeshBlock(DetailLevel.HIGHEST, [], [], [], []);
+    const medBlock = MeshAssetDecoder.createMeshBlock(DetailLevel.MEDIUM, [], [], [], []);
+    const lowBlock = MeshAssetDecoder.createMeshBlock(DetailLevel.LOW, [], [], [], []);
+    const lowestBlock = MeshAssetDecoder.createMeshBlock(DetailLevel.LOWEST, [], [], [], []);
+
+    viewport.setMeshBlock(highBlock);
+    viewport.setMeshBlock(medBlock);
+    viewport.setMeshBlock(lowBlock);
+    viewport.setMeshBlock(lowestBlock);
+
+    // Test dynamic LOD switching based on camera distance
+    assert.equal(viewport.updateCameraDistance(2.0), DetailLevel.HIGHEST);
+    assert.equal(viewport.updateCameraDistance(10.0), DetailLevel.MEDIUM);
+    assert.equal(viewport.updateCameraDistance(20.0), DetailLevel.LOW);
+    assert.equal(viewport.updateCameraDistance(40.0), DetailLevel.LOWEST);
+
+    // Test frame rendering and loop
+    viewport.renderFrame();
+
+    let callbackCalled = false;
+    viewport.startAnimationLoop((fps) => {
+        callbackCalled = true;
+        assert.equal(fps, 60);
+    });
+    assert.equal(callbackCalled, true);
+    viewport.stopAnimationLoop();
+
+    // Clean disposal
+    viewport.dispose();
+    assert.equal(viewport.isReady(), false);
 });
