@@ -231,8 +231,7 @@ class LLSDSerialize {
         }
         break;
       case LLSDType.string:
-        final s = sd.asString();
-        sb.write("'${s.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'");
+        sb.write("'${_notationEscape(sd.asString())}'");
         break;
       case LLSDType.uuid:
         sb.write('u${sd.asUUID()}');
@@ -241,7 +240,7 @@ class LLSDSerialize {
         sb.write('d"${sd.asDate().toISOString()}"');
         break;
       case LLSDType.uri:
-        sb.write('l"${sd.asURI().asString()}"');
+        sb.write('l"${_notationEscapeDouble(sd.asURI().asString())}"');
         break;
       case LLSDType.binary:
         sb.write('b64"${base64Encode(sd.asBinary())}"');
@@ -253,8 +252,7 @@ class LLSDSerialize {
         for (final entry in m.entries) {
           if (!first) sb.write(',');
           first = false;
-          sb.write(
-              "'${entry.key.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}':");
+          sb.write("'${_notationEscape(entry.key)}':");
           _writeNotation(sb, entry.value);
         }
         sb.write('}');
@@ -269,6 +267,14 @@ class LLSDSerialize {
         sb.write(']');
         break;
     }
+  }
+
+  static String _notationEscape(String s) {
+    return s.replaceAll('\\', '\\\\').replaceAll("'", "\\'");
+  }
+
+  static String _notationEscapeDouble(String s) {
+    return s.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
   }
 
   static LLSD fromNotation(String text) {
@@ -406,8 +412,12 @@ class _XmlParser {
       case 'real':
         final c = content.trim().toLowerCase();
         if (c == 'nan') return LLSD.realVal(double.nan);
-        if (c == 'inf' || c == '+inf') return LLSD.realVal(double.infinity);
-        if (c == '-inf') return LLSD.realVal(double.negativeInfinity);
+        if (c == 'inf' || c == '+inf' || c == 'infinity') {
+          return LLSD.realVal(double.infinity);
+        }
+        if (c == '-inf' || c == '-infinity') {
+          return LLSD.realVal(double.negativeInfinity);
+        }
         return LLSD.realVal(double.tryParse(c) ?? 0.0);
       case 'uuid':
         final c = content.trim();
@@ -421,6 +431,19 @@ class _XmlParser {
         return LLSD.uriVal(LLURI(_unescapeXml(content.trim())));
       case 'binary':
         final c = content.trim().replaceAll(_whitespaceRegExp, '');
+        final lowerTag = cleanTag.toLowerCase();
+        if (lowerTag.contains('encoding="base16"') ||
+            lowerTag.contains("encoding='base16'")) {
+          try {
+            final bytes = Uint8List(c.length ~/ 2);
+            for (var i = 0; i < bytes.length; i++) {
+              bytes[i] = int.parse(c.substring(i * 2, i * 2 + 2), radix: 16);
+            }
+            return LLSD.binaryVal(bytes);
+          } catch (_) {
+            return LLSD.binaryVal(Uint8List(0));
+          }
+        }
         try {
           return LLSD.binaryVal(c.isEmpty ? Uint8List(0) : base64Decode(c));
         } catch (_) {
@@ -497,13 +520,16 @@ class _BinaryParser {
 
   _BinaryParser(this.bytes) {
     view = ByteData.sublistView(bytes);
-    const header = '<?llsd/binary?>';
-    if (bytes.length >= header.length) {
-      final h = String.fromCharCodes(bytes.sublist(0, header.length));
-      if (h == header) {
-        pos = header.length;
-        if (pos < bytes.length && bytes[pos] == 13) pos++; // '\r'
-        if (pos < bytes.length && bytes[pos] == 10) pos++; // '\n'
+    if (bytes.length >= 2 && bytes[0] == 60 && bytes[1] == 63) {
+      // '<?' header (e.g. '<?llsd/binary?>\n' or '<? llsd/binary ?>\n')
+      for (var i = 2; i + 1 < bytes.length; i++) {
+        if (bytes[i] == 63 && bytes[i + 1] == 62) {
+          // '?>'
+          pos = i + 2;
+          if (pos < bytes.length && bytes[pos] == 13) pos++; // '\r'
+          if (pos < bytes.length && bytes[pos] == 10) pos++; // '\n'
+          break;
+        }
       }
     }
   }
@@ -649,20 +675,40 @@ class _NotationParser {
       return LLSD.undefined;
     }
 
-    if (source.startsWith('true', pos)) {
-      pos += 4;
+    if (ch == '1') {
+      pos++;
       return LLSD.boolVal(true);
     }
-    if (source.startsWith('false', pos)) {
-      pos += 5;
+    if (ch == '0') {
+      pos++;
+      return LLSD.boolVal(false);
+    }
+
+    if (ch == 't' || ch == 'T') {
+      if (pos + 4 <= source.length &&
+          source.substring(pos, pos + 4).toLowerCase() == 'true') {
+        pos += 4;
+      } else {
+        pos++;
+      }
+      return LLSD.boolVal(true);
+    }
+    if (ch == 'f' || ch == 'F') {
+      if (pos + 5 <= source.length &&
+          source.substring(pos, pos + 5).toLowerCase() == 'false') {
+        pos += 5;
+      } else {
+        pos++;
+      }
       return LLSD.boolVal(false);
     }
 
     if (ch == 'i') {
       pos++;
       final start = pos;
-      if (pos < source.length && (source[pos] == '-' || source[pos] == '+'))
+      if (pos < source.length && (source[pos] == '-' || source[pos] == '+')) {
         pos++;
+      }
       while (pos < source.length && _isDigit(source[pos])) pos++;
       final numStr = source.substring(start, pos);
       return LLSD.intVal(int.tryParse(numStr) ?? 0);
@@ -670,17 +716,27 @@ class _NotationParser {
 
     if (ch == 'r') {
       pos++;
-      if (source.startsWith('nan', pos)) {
+      final restLower = source.substring(pos).toLowerCase();
+      if (restLower.startsWith('nan')) {
         pos += 3;
         return LLSD.realVal(double.nan);
       }
-      if (source.startsWith('inf', pos)) {
+      if (restLower.startsWith('+inf')) {
+        pos += 4;
+        return LLSD.realVal(double.infinity);
+      }
+      if (restLower.startsWith('inf')) {
         pos += 3;
         return LLSD.realVal(double.infinity);
       }
+      if (restLower.startsWith('-inf')) {
+        pos += 4;
+        return LLSD.realVal(double.negativeInfinity);
+      }
       final start = pos;
-      if (pos < source.length && (source[pos] == '-' || source[pos] == '+'))
+      if (pos < source.length && (source[pos] == '-' || source[pos] == '+')) {
         pos++;
+      }
       while (pos < source.length &&
           (_isDigit(source[pos]) ||
               source[pos] == '.' ||
@@ -701,6 +757,11 @@ class _NotationParser {
 
     if (ch == 'u') {
       pos++;
+      _skipWhitespaceAndComments();
+      if (pos < source.length && (source[pos] == '"' || source[pos] == "'")) {
+        final uuidStr = _parseQuotedString(source[pos]);
+        return LLSD.uuidVal(LLUUID.fromString(uuidStr));
+      }
       if (pos + 36 <= source.length) {
         final uuidStr = source.substring(pos, pos + 36);
         pos += 36;
@@ -711,8 +772,8 @@ class _NotationParser {
     if (ch == 'd') {
       pos++;
       _skipWhitespaceAndComments();
-      if (pos < source.length && source[pos] == '"') {
-        final str = _parseQuotedString('"');
+      if (pos < source.length && (source[pos] == '"' || source[pos] == "'")) {
+        final str = _parseQuotedString(source[pos]);
         return LLSD.dateVal(LLDate.fromISOString(str));
       }
     }
@@ -720,8 +781,8 @@ class _NotationParser {
     if (ch == 'l') {
       pos++;
       _skipWhitespaceAndComments();
-      if (pos < source.length && source[pos] == '"') {
-        final str = _parseQuotedString('"');
+      if (pos < source.length && (source[pos] == '"' || source[pos] == "'")) {
+        final str = _parseQuotedString(source[pos]);
         return LLSD.uriVal(LLURI(str));
       }
     }
@@ -730,12 +791,49 @@ class _NotationParser {
       if (source.startsWith('b64', pos)) {
         pos += 3;
         _skipWhitespaceAndComments();
-        if (pos < source.length && source[pos] == '"') {
-          final str = _parseQuotedString('"');
+        if (pos < source.length && (source[pos] == '"' || source[pos] == "'")) {
+          final str = _parseQuotedString(source[pos]);
           try {
             return LLSD.binaryVal(base64Decode(str));
           } catch (_) {
             return LLSD.binaryVal(Uint8List(0));
+          }
+        }
+      } else if (source.startsWith('b16', pos)) {
+        pos += 3;
+        _skipWhitespaceAndComments();
+        if (pos < source.length && (source[pos] == '"' || source[pos] == "'")) {
+          final str = _parseQuotedString(source[pos]);
+          try {
+            final bytes = Uint8List(str.length ~/ 2);
+            for (var i = 0; i < bytes.length; i++) {
+              bytes[i] = int.parse(str.substring(i * 2, i * 2 + 2), radix: 16);
+            }
+            return LLSD.binaryVal(bytes);
+          } catch (_) {
+            return LLSD.binaryVal(Uint8List(0));
+          }
+        }
+      } else if (source.startsWith('b(', pos)) {
+        pos += 2;
+        final closeParen = source.indexOf(')', pos);
+        if (closeParen != -1) {
+          final len = int.tryParse(source.substring(pos, closeParen)) ?? 0;
+          pos = closeParen + 1;
+          if (pos < source.length &&
+              (source[pos] == '"' || source[pos] == "'")) {
+            pos++;
+            final end = (pos + len <= source.length) ? pos + len : source.length;
+            final bytes = Uint8List(end - pos);
+            for (var i = 0; i < bytes.length; i++) {
+              bytes[i] = source.codeUnitAt(pos + i);
+            }
+            pos = end;
+            if (pos < source.length &&
+                (source[pos] == '"' || source[pos] == "'")) {
+              pos++;
+            }
+            return LLSD.binaryVal(bytes);
           }
         }
       }
@@ -831,14 +929,15 @@ class _NotationParser {
       if (ch == quote) break;
       if (ch == '\\' && pos < source.length) {
         final next = source[pos++];
-        if (next == 'n')
+        if (next == 'n') {
           sb.write('\n');
-        else if (next == 'r')
+        } else if (next == 'r') {
           sb.write('\r');
-        else if (next == 't')
+        } else if (next == 't') {
           sb.write('\t');
-        else
+        } else {
           sb.write(next);
+        }
       } else {
         sb.write(ch);
       }
