@@ -2,6 +2,7 @@ export class LLUUID {
   public readonly bytes: Uint8Array;
 
   public static readonly nullUuid = new LLUUID(new Uint8Array(16));
+  public static readonly NULL = LLUUID.nullUuid;
 
   constructor(bytesOrString?: Uint8Array | string) {
     if (!bytesOrString) {
@@ -24,12 +25,29 @@ export class LLUUID {
     }
   }
 
+  public static validate(str: string): boolean {
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      str.trim(),
+    );
+  }
+
   public get isNull(): boolean {
     return this.bytes.every((b) => b === 0);
   }
 
   public get notNull(): boolean {
     return !this.isNull;
+  }
+
+  public toBytes(): Uint8Array {
+    return new Uint8Array(this.bytes);
+  }
+
+  public static fromBytes(bytes: Uint8Array, offset: number = 0): LLUUID {
+    if (bytes.length < offset + 16) {
+      throw new Error("Buffer too small for UUID");
+    }
+    return new LLUUID(bytes.subarray(offset, offset + 16));
   }
 
   public toString(): string {

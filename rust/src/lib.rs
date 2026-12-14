@@ -1,6 +1,7 @@
 pub mod asset_schema_adapter;
 pub mod date;
 pub mod llsd;
+pub mod mesh;
 pub mod network;
 pub mod serialize;
 pub mod uri;

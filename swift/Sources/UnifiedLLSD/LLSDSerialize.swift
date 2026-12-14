@@ -607,7 +607,7 @@ public struct LLSDSerialize {
         case .binary(let b):
             return "b64\"\(b.base64EncodedString())\""
         case .map(let m):
-            let pairs = m.map { "'\(notationEscape($0.key))':\(toNotation($0.value))" }
+            let pairs = m.keys.sorted().map { "'\(notationEscape($0))':\(toNotation(m[$0]!))" }
             return "{\(pairs.joined(separator: ","))}"
         case .array(let a):
             let items = a.map { toNotation($0) }
@@ -700,8 +700,8 @@ private class SwiftNotationParser {
             let word = parseNumberWord()
             let wLower = word.lowercased()
             if wLower == "nan" { return .real(Double.nan) }
-            if wLower == "inf" || wLower == "+inf" { return .real(Double.infinity) }
-            if wLower == "-inf" { return .real(-Double.infinity) }
+            if wLower == "inf" || wLower == "+inf" || wLower == "infinity" { return .real(Double.infinity) }
+            if wLower == "-inf" || wLower == "-infinity" { return .real(-Double.infinity) }
             return .real(Double(word) ?? 0.0)
         }
         if c == "u" {
@@ -858,7 +858,7 @@ private class SwiftNotationParser {
         }
         if peekAt(0) == "1" && peekAt(1) == "6" {
             index = text.index(index, offsetBy: 2)
-            let dataStr = parseQuotedAfterTag()
+            let dataStr = parseQuotedAfterTag().filter { !$0.isWhitespace }
             var bytes = [UInt8]()
             var idx = dataStr.startIndex
             while idx < dataStr.endIndex {
@@ -895,6 +895,7 @@ private class SwiftNotationParser {
         skipWs()
         while index < text.endIndex && peek() != "}" {
             skipWs()
+            if peek() == "}" { break }
             var key = ""
             if let c = peek() {
                 if c == "'" { key = parseSingleQuoted() }
@@ -911,7 +912,7 @@ private class SwiftNotationParser {
             if peek() == "," { consume() }
             skipWs()
         }
-        if index < text.endIndex { consume() } // '}'
+        if index < text.endIndex && peek() == "}" { consume() }
         return .map(map)
     }
 
@@ -920,12 +921,14 @@ private class SwiftNotationParser {
         var arr = [LLSD]()
         skipWs()
         while index < text.endIndex && peek() != "]" {
+            skipWs()
+            if peek() == "]" { break }
             arr.append(parseValue())
             skipWs()
             if peek() == "," { consume() }
             skipWs()
         }
-        if index < text.endIndex { consume() } // ']'
+        if index < text.endIndex && peek() == "]" { consume() }
         return .array(arr)
     }
 }
