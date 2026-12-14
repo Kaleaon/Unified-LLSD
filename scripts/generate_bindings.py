@@ -73,14 +73,6 @@ struct TextureTransformAdapter {
     std::array<float, 8> GetPacked() const {
         return getPacked();
     }
-
-    std::array<float, 5> getPackedTight() const {
-        return { scaleX, scaleY, rotation, offsetX, offsetY };
-    }
-
-    std::array<float, 5> GetPackedTight() const {
-        return getPackedTight();
-    }
 };
 
 struct GLTFMaterialAdapter {
@@ -96,15 +88,6 @@ struct GLTFMaterialAdapter {
 
     std::array<float, 8> GetPacked(size_t index = 0) const {
         return getPacked(index);
-    }
-
-    std::array<float, 5> getPackedTight(size_t index = 0) const {
-        if (index < transforms.size()) return transforms[index].getPackedTight();
-        return { 1.0f, 1.0f, 0.0f, 0.0f, 0.0f };
-    }
-
-    std::array<float, 5> GetPackedTight(size_t index = 0) const {
-        return getPackedTight(index);
     }
 };
 
@@ -166,10 +149,6 @@ class TextureTransformAdapter(
     fun getPacked(): FloatArray = floatArrayOf(
         scaleX, scaleY, rotation, 0.0f, offsetX, offsetY, 0.0f, 0.0f
     )
-
-    fun getPackedTight(): FloatArray = floatArrayOf(
-        scaleX, scaleY, rotation, offsetX, offsetY
-    )
 }
 
 class GLTFMaterial(
@@ -181,10 +160,6 @@ class GLTFMaterial(
     fun getPacked(textureInfo: Int = 0): FloatArray =
         if (textureInfo in transforms.indices) transforms[textureInfo].getPacked()
         else floatArrayOf(1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f)
-
-    fun getPackedTight(textureInfo: Int = 0): FloatArray =
-        if (textureInfo in transforms.indices) transforms[textureInfo].getPackedTight()
-        else floatArrayOf(1.0f, 1.0f, 0.0f, 0.0f, 0.0f)
 }
 
 class MeshBlockAdapter(
@@ -265,13 +240,6 @@ namespace Linkpoint.LLSD.Schema
         }
 
         public float[] GetPacked() => getPacked();
-
-        public float[] getPackedTight()
-        {
-            return new float[] { ScaleX, ScaleY, Rotation, OffsetX, OffsetY };
-        }
-
-        public float[] GetPackedTight() => getPackedTight();
     }
 
     public class GLTFMaterialAdapter
@@ -289,15 +257,6 @@ namespace Linkpoint.LLSD.Schema
         }
 
         public float[] GetPacked(int index = 0) => getPacked(index);
-
-        public float[] getPackedTight(int index = 0)
-        {
-            if (index >= 0 && index < Transforms.Count)
-                return Transforms[index].getPackedTight();
-            return new float[] { 1.0f, 1.0f, 0.0f, 0.0f, 0.0f };
-        }
-
-        public float[] GetPackedTight(int index = 0) => getPackedTight(index);
     }
 
     public class MeshBlockAdapter
@@ -367,10 +326,6 @@ public class AssetSchemaAdapter {
         public float[] getPacked() {
             return new float[] { scaleX, scaleY, rotation, 0.0f, offsetX, offsetY, 0.0f, 0.0f };
         }
-
-        public float[] getPackedTight() {
-            return new float[] { scaleX, scaleY, rotation, offsetX, offsetY };
-        }
     }
 
     public static class GLTFMaterial {
@@ -384,13 +339,6 @@ public class AssetSchemaAdapter {
                 return transforms.get(index).getPacked();
             }
             return new float[] { 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
-        }
-
-        public float[] getPackedTight(int index) {
-            if (index >= 0 && index < transforms.size()) {
-                return transforms.get(index).getPackedTight();
-            }
-            return new float[] { 1.0f, 1.0f, 0.0f, 0.0f, 0.0f };
         }
     }
 
@@ -428,13 +376,13 @@ def generate_typescript():
 
 import { AlphaMode } from './generated/asset-schema/alpha-mode.js';
 import { DetailLevel } from './generated/asset-schema/detail-level.js';
+import { IAccessibleControlProps } from './ui/primitives/AccessibleControl.js';
 
 export { AlphaMode } from './generated/asset-schema/alpha-mode.js';
 export { DetailLevel } from './generated/asset-schema/detail-level.js';
 export { Vector2 as Vector2FB } from './generated/asset-schema/vector2.js';
 export { Vector3 as Vector3FB } from './generated/asset-schema/vector3.js';
 export { TextureTransformPacked } from './generated/asset-schema/texture-transform-packed.js';
-export { TextureTransformPackedTight } from './generated/asset-schema/texture-transform-packed-tight.js';
 export { TextureTransform as TextureTransformFB } from './generated/asset-schema/texture-transform.js';
 export { GLTFMaterial as GLTFMaterialFB } from './generated/asset-schema/gltfmaterial.js';
 export { JointInfluence as JointInfluenceFB } from './generated/asset-schema/joint-influence.js';
@@ -507,13 +455,6 @@ export class TextureTransformAdapter {
             this.offsetX, this.offsetY, 0.0, 0.0
         ]);
     }
-
-    public getPackedTight(): Float32Array {
-        return new Float32Array([
-            this.scaleX, this.scaleY, this.rotation,
-            this.offsetX, this.offsetY
-        ]);
-    }
 }
 
 export interface Vector2 {
@@ -545,17 +486,22 @@ export class GLTFMaterialAdapter {
     public alphaCutoff: number = 0.5;
     public doubleSided: boolean = false;
     public transforms: TextureTransformAdapter[] = [];
+    public accessibilityProps?: IAccessibleControlProps;
 
     constructor(
         alphaMode: AlphaMode = AlphaMode.OPAQUE,
         alphaCutoff: number = 0.5,
         doubleSided: boolean = false,
-        transforms: TextureTransformAdapter[] = []
+        transforms: TextureTransformAdapter[] = [],
+        accessibilityProps?: IAccessibleControlProps
     ) {
         this.alphaMode = alphaMode;
         this.alphaCutoff = alphaCutoff;
         this.doubleSided = doubleSided;
         this.transforms = transforms;
+        if (accessibilityProps !== undefined) {
+            this.accessibilityProps = accessibilityProps;
+        }
     }
 
     public getPacked(index: number = 0): Float32Array {
@@ -563,13 +509,6 @@ export class GLTFMaterialAdapter {
             return this.transforms[index].getPacked();
         }
         return new Float32Array([1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
-    }
-
-    public getPackedTight(index: number = 0): Float32Array {
-        if (index >= 0 && index < this.transforms.length) {
-            return this.transforms[index].getPackedTight();
-        }
-        return new Float32Array([1.0, 1.0, 0.0, 0.0, 0.0]);
     }
 }
 
@@ -588,6 +527,7 @@ export interface MeshBlockAdapter {
     normalArray?: Float32Array;
     texCoordArray?: Float32Array;
     indexArray?: Uint16Array | Uint32Array;
+    accessibilityProps?: IAccessibleControlProps;
 }
 """
     canonical_dir = REPO_ROOT / "typescript" / "src"
@@ -678,18 +618,9 @@ impl TextureTransformAdapter {
         [self.scale_x, self.scale_y, self.rotation, 0.0, self.offset_x, self.offset_y, 0.0, 0.0]
     }
 
-    pub fn get_packed_tight(&self) -> [f32; 5] {
-        [self.scale_x, self.scale_y, self.rotation, self.offset_x, self.offset_y]
-    }
-
     #[allow(non_snake_case)]
     pub fn getPacked(&self) -> [f32; 8] {
         self.get_packed()
-    }
-
-    #[allow(non_snake_case)]
-    pub fn getPackedTight(&self) -> [f32; 5] {
-        self.get_packed_tight()
     }
 }
 """
@@ -777,16 +708,8 @@ public struct TextureTransformAdapter {
         return [scaleX, scaleY, rotation, 0.0, offsetX, offsetY, 0.0, 0.0]
     }
 
-    public func getPackedTight() -> [Float] {
-        return [scaleX, scaleY, rotation, offsetX, offsetY]
-    }
-
     public func get_packed() -> [Float] {
         return getPacked()
-    }
-
-    public func get_packed_tight() -> [Float] {
-        return getPackedTight()
     }
 }
 """
@@ -810,11 +733,14 @@ enum AlphaMode {
 }
 
 enum DetailLevel {
-  highest,
-  high,
-  medium,
-  low,
-  lowest,
+  highest(0),
+  high(1),
+  medium(2),
+  low(3),
+  lowest(4);
+
+  final int code;
+  const DetailLevel(this.code);
 }
 
 const int MAX_RIGGED_MESH_JOINTS = 256;
@@ -864,18 +790,34 @@ class TextureTransformAdapter {
     return [scaleX, scaleY, rotation, 0.0, offsetX, offsetY, 0.0, 0.0];
   }
 
-  List<double> getPackedTight() {
-    return [scaleX, scaleY, rotation, offsetX, offsetY];
-  }
-
   List<double> get_packed() => getPacked();
-  List<double> get_packed_tight() => getPackedTight();
+}
+
+class Vector2 {
+  final double x;
+  final double y;
+  const Vector2(this.x, this.y);
+}
+
+class Vector3 {
+  final double x;
+  final double y;
+  final double z;
+  const Vector3(this.x, this.y, this.z);
+}
+
+class JointInfluence {
+  final int jointIndex;
+  final double weight;
+  const JointInfluence(this.jointIndex, this.weight);
 }
 """
     bindings_dir = os.path.join(REPO_ROOT, "bindings", "dart")
     os.makedirs(bindings_dir, exist_ok=True)
     with open(os.path.join(bindings_dir, "asset_schema_adapter.dart"), "w") as f:
         f.write(dart_code)
+    with open(os.path.join(bindings_dir, "AssetSchemaAdapter.dart"), "w") as f:
+        f.write("// Generated by Unified-LLSD scripts/generate_bindings.py. DO NOT EDIT DIRECTLY.\nexport 'asset_schema_adapter.dart';\n")
     sdk_dir = os.path.join(REPO_ROOT, "dart", "lib")
     os.makedirs(sdk_dir, exist_ok=True)
     with open(os.path.join(sdk_dir, "asset_schema_adapter.dart"), "w") as f:
@@ -993,18 +935,6 @@ struct GodotTextureTransformAdapter {
         ptr[5] = offsetY;
         ptr[6] = 0.0f;
         ptr[7] = 0.0f;
-        return packed;
-    }
-
-    godot::PackedFloat32Array GetPackedTight() const {
-        godot::PackedFloat32Array packed;
-        packed.resize(5);
-        float* ptr = packed.ptrw();
-        ptr[0] = scaleX;
-        ptr[1] = scaleY;
-        ptr[2] = rotation;
-        ptr[3] = offsetX;
-        ptr[4] = offsetY;
         return packed;
     }
 };

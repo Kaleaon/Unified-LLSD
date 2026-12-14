@@ -49,14 +49,6 @@ test('TextureTransformAdapter Float32Array packing and accessible labels', () =>
     assert.equal(packed[6], 0.0);
     assert.equal(packed[7], 0.0);
 
-    const tight = transform.getPackedTight();
-    assert.equal(tight.length, 5);
-    assert.equal(tight[0], 2.0);
-    assert.equal(tight[1], 3.0);
-    assert.ok(Math.abs(tight[2] - 1.5707963) < 0.0001);
-    assert.equal(tight[3], 0.5);
-    assert.equal(tight[4], 0.25);
-
     assert.ok(transform.getAriaLabel().length > 0);
     assert.equal(transform.getAriaLabel(), 'Texture Transform (Scale: 2x3, Offset: 0.5,0.25, Rotation: 1.5707963)');
     assert.equal(transform.getControlAriaLabel('Scale X'), 'Texture Transform (Scale: 2x3, Offset: 0.5,0.25, Rotation: 1.5707963) - Scale X');
@@ -85,14 +77,6 @@ test('GLTFMaterialAdapter Float32Array packing', () => {
     assert.equal(packed[5], 0.25);
     assert.equal(packed[6], 0.0);
     assert.equal(packed[7], 0.0);
-
-    const tight = mat.getPackedTight(0);
-    assert.equal(tight.length, 5);
-    assert.equal(tight[0], 2.0);
-    assert.equal(tight[1], 3.0);
-    assert.ok(Math.abs(tight[2] - 1.5707963) < 0.0001);
-    assert.equal(tight[3], 0.5);
-    assert.equal(tight[4], 0.25);
 });
 
 test('LLSD Value Types and Conversions', () => {
@@ -371,7 +355,6 @@ test('PBREngine Texture Matrix and Uniform Generation', () => {
     assert.equal(material.transforms.length, 1);
     assert.equal(material.transforms[0].scaleX, 1.5);
     assert.equal(material.getPacked(0).length, 8);
-    assert.equal(material.getPackedTight(0).length, 5);
 });
 
 test('MeshAssetDecoder Binary Decompression and Vendor Extension Rejection', () => {

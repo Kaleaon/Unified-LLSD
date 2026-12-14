@@ -40,13 +40,6 @@ export class PBREngine {
     }
 
     /**
-     * Generate 5-float tight uniform array (scaleX, scaleY, rotation, offsetX, offsetY).
-     */
-    public static getPackedTightUniforms(transform: TextureTransformAdapter): Float32Array {
-        return transform.getPackedTight();
-    }
-
-    /**
      * Parse GLTF material adapter with alpha mode, cutoff, double sidedness, and texture transforms.
      * Rejects non-standard vendor extensions.
      */

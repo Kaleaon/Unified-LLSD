@@ -48,15 +48,6 @@ void main() {
     expect(packed[6], equals(0.0));
     expect(packed[7], equals(0.0));
 
-    final packedTight = xform.getPackedTight();
-    expect(packedTight.length, equals(5));
-    expect(packedTight[0], equals(2.0));
-    expect(packedTight[1], equals(3.0));
-    expect(packedTight[2], equals(1.5707963));
-    expect(packedTight[3], equals(0.5));
-    expect(packedTight[4], equals(0.25));
-
     expect(xform.get_packed(), equals(packed));
-    expect(xform.get_packed_tight(), equals(packedTight));
   });
 }

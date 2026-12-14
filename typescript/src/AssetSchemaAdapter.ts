@@ -2,13 +2,13 @@
 
 import { AlphaMode } from './generated/asset-schema/alpha-mode.js';
 import { DetailLevel } from './generated/asset-schema/detail-level.js';
+import { IAccessibleControlProps } from './ui/primitives/AccessibleControl.js';
 
 export { AlphaMode } from './generated/asset-schema/alpha-mode.js';
 export { DetailLevel } from './generated/asset-schema/detail-level.js';
 export { Vector2 as Vector2FB } from './generated/asset-schema/vector2.js';
 export { Vector3 as Vector3FB } from './generated/asset-schema/vector3.js';
 export { TextureTransformPacked } from './generated/asset-schema/texture-transform-packed.js';
-export { TextureTransformPackedTight } from './generated/asset-schema/texture-transform-packed-tight.js';
 export { TextureTransform as TextureTransformFB } from './generated/asset-schema/texture-transform.js';
 export { GLTFMaterial as GLTFMaterialFB } from './generated/asset-schema/gltfmaterial.js';
 export { JointInfluence as JointInfluenceFB } from './generated/asset-schema/joint-influence.js';
@@ -81,13 +81,6 @@ export class TextureTransformAdapter {
             this.offsetX, this.offsetY, 0.0, 0.0
         ]);
     }
-
-    public getPackedTight(): Float32Array {
-        return new Float32Array([
-            this.scaleX, this.scaleY, this.rotation,
-            this.offsetX, this.offsetY
-        ]);
-    }
 }
 
 export interface Vector2 {
@@ -119,17 +112,22 @@ export class GLTFMaterialAdapter {
     public alphaCutoff: number = 0.5;
     public doubleSided: boolean = false;
     public transforms: TextureTransformAdapter[] = [];
+    public accessibilityProps?: IAccessibleControlProps;
 
     constructor(
         alphaMode: AlphaMode = AlphaMode.OPAQUE,
         alphaCutoff: number = 0.5,
         doubleSided: boolean = false,
-        transforms: TextureTransformAdapter[] = []
+        transforms: TextureTransformAdapter[] = [],
+        accessibilityProps?: IAccessibleControlProps
     ) {
         this.alphaMode = alphaMode;
         this.alphaCutoff = alphaCutoff;
         this.doubleSided = doubleSided;
         this.transforms = transforms;
+        if (accessibilityProps !== undefined) {
+            this.accessibilityProps = accessibilityProps;
+        }
     }
 
     public getPacked(index: number = 0): Float32Array {
@@ -137,13 +135,6 @@ export class GLTFMaterialAdapter {
             return this.transforms[index].getPacked();
         }
         return new Float32Array([1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
-    }
-
-    public getPackedTight(index: number = 0): Float32Array {
-        if (index >= 0 && index < this.transforms.length) {
-            return this.transforms[index].getPackedTight();
-        }
-        return new Float32Array([1.0, 1.0, 0.0, 0.0, 0.0]);
     }
 }
 
@@ -162,4 +153,5 @@ export interface MeshBlockAdapter {
     normalArray?: Float32Array;
     texCoordArray?: Float32Array;
     indexArray?: Uint16Array | Uint32Array;
+    accessibilityProps?: IAccessibleControlProps;
 }
