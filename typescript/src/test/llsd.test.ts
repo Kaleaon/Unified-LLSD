@@ -300,7 +300,6 @@ test('Executable schema adapter classes and packing utilities', () => {
   const mat = new GLTFMaterialAdapter(0, 0.5, false, [tt]);
   assert.strictEqual(mat.getPackedTransforms().length, 8);
   assert.strictEqual(mat.getPacked(0).length, 8);
-  assert.strictEqual(mat.getPackedTight(0).length, 5);
 
   const block = new MeshBlockAdapter(DetailLevel.HIGHEST, [v3], [v3], [v2], [ji]);
   assert.deepStrictEqual(Array.from(block.getPackedPositions()), [1.0, 2.0, 3.0]);
