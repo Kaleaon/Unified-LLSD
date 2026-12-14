@@ -57,13 +57,6 @@ namespace Linkpoint.LLSD.Schema
         }
 
         public float[] GetPacked() => getPacked();
-
-        public float[] getPackedTight()
-        {
-            return new float[] { ScaleX, ScaleY, Rotation, OffsetX, OffsetY };
-        }
-
-        public float[] GetPackedTight() => getPackedTight();
     }
 
     public class GLTFMaterialAdapter
@@ -81,15 +74,6 @@ namespace Linkpoint.LLSD.Schema
         }
 
         public float[] GetPacked(int index = 0) => getPacked(index);
-
-        public float[] getPackedTight(int index = 0)
-        {
-            if (index >= 0 && index < Transforms.Count)
-                return Transforms[index].getPackedTight();
-            return new float[] { 1.0f, 1.0f, 0.0f, 0.0f, 0.0f };
-        }
-
-        public float[] GetPackedTight(int index = 0) => getPackedTight(index);
     }
 
     public class MeshBlockAdapter

@@ -423,4 +423,3 @@ impl<'de> serde::Deserialize<'de> for Llsd {
         deserializer.deserialize_any(LlsdVisitor)
     }
 }
-

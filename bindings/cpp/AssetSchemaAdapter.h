@@ -43,12 +43,6 @@ struct TextureTransformAdapter {
     }
 
     std::array<float, 8> GetPacked() const { return getPacked(); }
-
-    std::array<float, 5> getPackedTight() const {
-        return {scaleX, scaleY, rotation, offsetX, offsetY};
-    }
-
-    std::array<float, 5> GetPackedTight() const { return getPackedTight(); }
 };
 
 struct GLTFMaterialAdapter {
@@ -64,14 +58,6 @@ struct GLTFMaterialAdapter {
     }
 
     std::array<float, 8> GetPacked(size_t index = 0) const { return getPacked(index); }
-
-    std::array<float, 5> getPackedTight(size_t index = 0) const {
-        if (index < transforms.size())
-            return transforms[index].getPackedTight();
-        return {1.0f, 1.0f, 0.0f, 0.0f, 0.0f};
-    }
-
-    std::array<float, 5> GetPackedTight(size_t index = 0) const { return getPackedTight(index); }
 };
 
 struct MeshBlockAdapter {
