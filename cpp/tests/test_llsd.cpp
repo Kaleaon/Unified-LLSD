@@ -166,6 +166,22 @@ int main() {
     std::vector<uint8_t> hexExpectedOdd = {'A', 'B', 0x04};
     assert(hexSdOdd.asBinary() == hexExpectedOdd);
 
+    // Notation whitespace-padded & mixed-case base16 data
+    std::string whitespaceBase16 = "b16\" 48 65 \n 6C 6c 6F \"";
+    llsd::LLSD parsedWsHex = llsd::LLSDSerialize::fromNotation(whitespaceBase16);
+    assert(parsedWsHex.isBinary());
+    auto binWsVec = parsedWsHex.asBinary();
+    std::string binWsStr(binWsVec.begin(), binWsVec.end());
+    assert(binWsStr == "Hello");
+
+    // Notation odd-length base16 payload
+    std::string oddBase16 = "b16\"48656c6c6fF\"";
+    llsd::LLSD parsedOddHex = llsd::LLSDSerialize::fromNotation(oddBase16);
+    assert(parsedOddHex.isBinary());
+    auto binOddVec = parsedOddHex.asBinary();
+    assert(binOddVec.size() == 6);
+    assert(binOddVec[5] == 0x0f);
+
     // Test 10: LLUUID Positional Parsing
     std::string canonicalStr = "550e8400-e29b-41d4-a716-446655440000";
     llsd::LLUUID u1(canonicalStr);
