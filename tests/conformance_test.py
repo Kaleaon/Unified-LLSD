@@ -116,12 +116,24 @@ class TestAssetSchemaConformance(unittest.TestCase):
         ts_binding_path = os.path.join(
             os.path.dirname(__file__),
             "..",
+            "typescript",
+            "src",
+            "AssetSchemaAdapter.ts",
+        )
+        legacy_ts_binding_path = os.path.join(
+            os.path.dirname(__file__),
+            "..",
             "bindings",
             "typescript",
             "AssetSchemaAdapter.ts",
         )
         self.assertTrue(
-            os.path.exists(ts_binding_path), "TypeScript bindings file must exist"
+            os.path.exists(ts_binding_path),
+            "Canonical TypeScript bindings file must exist",
+        )
+        self.assertTrue(
+            os.path.exists(legacy_ts_binding_path),
+            "Legacy TypeScript re-export bindings file must exist",
         )
 
         with open(ts_binding_path, "r") as f:
@@ -134,6 +146,7 @@ class TestAssetSchemaConformance(unittest.TestCase):
             "JOINT_SENTINEL must be defined as 0xFFFF or 0xffff in TypeScript bindings",
         )
         self.assertIn("class TextureTransformAdapter", content)
+        self.assertIn("class GLTFMaterialAdapter", content)
         self.assertIn("getLodKey", content)
 
     def test_rust_bindings_exist(self):

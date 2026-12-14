@@ -1,12 +1,16 @@
 {
-  "name": "unified-llsd",
+  "name": "@unified-llsd/typescript",
   "version": "1.0.0",
-  "description": "Zero-dependency idiomatic native TypeScript LLSD SDK library",
+  "description": "Canonical TypeScript Linden Lab Structured Data (LLSD) and 3D Asset Schema SDK Library for Second Life / OpenSim",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
     "build": "tsc",
+    "prepare": "tsc",
     "test": "tsc && node --test dist/test/*.test.js"
+  },
+  "dependencies": {
+    "flatbuffers": "^25.9.23"
   },
   "devDependencies": {
     "@types/node": "^20.11.0",
