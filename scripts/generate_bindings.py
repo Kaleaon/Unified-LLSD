@@ -47,6 +47,17 @@ inline const char *GetLodKey(DetailLevel lod) {
     }
 }
 
+struct LodThresholdsAdapter {
+    float highThreshold = 200.0f;
+    float mediumThreshold = 80.0f;
+    float lowThreshold = 20.0f;
+    float lowestThreshold = 4.0f;
+};
+
+struct SubmeshMaterialAdapter {
+    uint32_t materialIndex = 0;
+};
+
 struct TextureTransformAdapter {
     float scaleX = 1.0f;
     float scaleY = 1.0f;
@@ -165,6 +176,21 @@ class MeshBlockAdapter(
     var positionsFlat: FloatArray = floatArrayOf(),
     var normalsFlat: FloatArray = floatArrayOf(),
     var texCoordsFlat: FloatArray = floatArrayOf(),
+)
+
+data class LodThresholdsAdapter(
+    val highThreshold: Float = 200.0f,
+    val mediumThreshold: Float = 80.0f,
+    val lowThreshold: Float = 20.0f,
+    val lowestThreshold: Float = 4.0f,
+)
+
+data class SubmeshMaterialAdapter(
+    val materialIndex: Int = 0,
+    val indices: IntArray = intArrayOf(),
+    val positions: FloatArray = floatArrayOf(),
+    val normals: FloatArray = floatArrayOf(),
+    val texCoords: FloatArray = floatArrayOf(),
 )
 """
     out_dir = REPO_ROOT / "bindings" / "kotlin"
@@ -506,6 +532,36 @@ export class GLTFMaterialAdapter {
   }
 }
 
+export interface LodThresholdsAdapter {
+  highThreshold: number;
+  mediumThreshold: number;
+  lowThreshold: number;
+  lowestThreshold: number;
+}
+
+export interface SubmeshMaterialAdapter {
+  materialIndex: number;
+  indices: number[];
+  positions: number[] | Vector3[] | Float32Array;
+  normals: number[] | Vector3[] | Float32Array;
+  texCoords: number[] | Vector2[] | Float32Array;
+  jointInfluences?: JointInfluence[];
+  joints?: number[];
+  jointWeights?: number[];
+}
+
+export interface PreprocessedMeshPayloadAdapter {
+  format: string;
+  selectedLod: string;
+  lodThresholds: LodThresholdsAdapter;
+  submeshes: SubmeshMaterialAdapter[];
+  parts?: SubmeshMaterialAdapter[];
+  lods?: Record<string, SubmeshMaterialAdapter[]>;
+  skin?: any;
+  physics?: any;
+  metadata?: any;
+}
+
 export interface MeshBlockAdapter {
   lod: DetailLevel;
   lodKey: string;
@@ -516,6 +572,8 @@ export interface MeshBlockAdapter {
   positionsFlat?: Float32Array;
   normalsFlat?: Float32Array;
   texCoordsFlat?: Float32Array;
+  submeshMaterials?: SubmeshMaterialAdapter[];
+  thresholds?: LodThresholdsAdapter;
   indices?: number[];
   positionArray?: Float32Array;
   normalArray?: Float32Array;
