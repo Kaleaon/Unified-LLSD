@@ -110,18 +110,6 @@ struct GodotTextureTransformAdapter {
         ptr[7] = 0.0f;
         return packed;
     }
-
-    godot::PackedFloat32Array GetPackedTight() const {
-        godot::PackedFloat32Array packed;
-        packed.resize(5);
-        float* ptr = packed.ptrw();
-        ptr[0] = scaleX;
-        ptr[1] = scaleY;
-        ptr[2] = rotation;
-        ptr[3] = offsetX;
-        ptr[4] = offsetY;
-        return packed;
-    }
 };
 
 } // namespace UnifiedLLSD
