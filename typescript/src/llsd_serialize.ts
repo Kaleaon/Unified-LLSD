@@ -81,6 +81,14 @@ export class LLSDSerialize {
     return XmlCodec.toXML(llsd, withDeclaration);
   }
 
+  public static xmlEscape(s: string): string {
+    return XmlCodec.xmlEscape(s);
+  }
+
+  public static xmlUnescape(s: string): string {
+    return XmlCodec.xmlUnescape(s);
+  }
+
   public static fromXML(xml: string): LLSD {
     return XmlCodec.fromXML(xml);
   }

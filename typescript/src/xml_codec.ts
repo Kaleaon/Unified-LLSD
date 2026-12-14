@@ -55,8 +55,10 @@ export class XmlCodec {
         const u = sd.asUUID();
         return u.isNull ? '<uuid/>' : `<uuid>${u.toString()}</uuid>`;
       }
-      case LLSDType.Date:
-        return `<date>${sd.asDate().toISOString()}</date>`;
+      case LLSDType.Date: {
+        const d = sd.asDate();
+        return d.isNull ? '<date/>' : `<date>${d.toISOString()}</date>`;
+      }
       case LLSDType.URI: {
         const u = sd.asURI().asString();
         return u ? `<uri>${this.xmlEscape(u)}</uri>` : '<uri/>';
@@ -91,7 +93,7 @@ export class XmlCodec {
     }
   }
 
-  private static xmlEscape(s: string): string {
+  public static xmlEscape(s: string): string {
     return s
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
@@ -195,19 +197,27 @@ export class XmlCodec {
     return tokens;
   }
 
-  private static xmlUnescape(s: string): string {
+  public static xmlUnescape(s: string): string {
     return s
+      .replace(/&#(x[0-9a-fA-F]+|\d+);/gi, (match, codeStr: string) => {
+        const codePoint = codeStr.startsWith('x') || codeStr.startsWith('X')
+          ? parseInt(codeStr.substring(1), 16)
+          : parseInt(codeStr, 10);
+        if (!Number.isNaN(codePoint) && codePoint >= 0 && codePoint <= 0x10FFFF) {
+          return String.fromCodePoint(codePoint);
+        }
+        return match;
+      })
       .replace(/&quot;/g, '"')
       .replace(/&apos;/g, "'")
       .replace(/&lt;/g, '<')
       .replace(/&gt;/g, '>')
-      .replace(/&amp;/g, '&')
-      .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(parseInt(code, 10)))
-      .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+      .replace(/&amp;/g, '&');
   }
 }
 
 class XmlParser {
+  private static readonly maxDepth = 256;
   private pos = 0;
 
   constructor(private tokens: XmlToken[]) {}
@@ -219,7 +229,7 @@ class XmlParser {
     const token = this.tokens[this.pos];
     if (token.type === 'tag' && token.name === 'llsd') {
       this.pos++;
-      const val = this.parseValue();
+      const val = this.parseValue(0);
       this.skipWhitespaceTokens();
       if (this.pos < this.tokens.length) {
         const endTok = this.tokens[this.pos];
@@ -230,7 +240,7 @@ class XmlParser {
       return val;
     }
 
-    return this.parseValue();
+    return this.parseValue(0);
   }
 
   private skipWhitespaceTokens() {
@@ -244,7 +254,8 @@ class XmlParser {
     }
   }
 
-  private parseValue(): LLSD {
+  private parseValue(depth = 0): LLSD {
+    if (depth > XmlParser.maxDepth) return LLSD.undefined;
     this.skipWhitespaceTokens();
     if (this.pos >= this.tokens.length) return LLSD.undefined;
 
@@ -332,7 +343,7 @@ class XmlParser {
             } else {
               keyName = this.consumeTextUntilClose('key');
             }
-            const val = this.parseValue();
+            const val = this.parseValue(depth + 1);
             map.set(keyName, val);
           } else {
             this.pos++;
@@ -350,7 +361,7 @@ class XmlParser {
             this.pos++;
             break;
           }
-          arr.push(this.parseValue());
+          arr.push(this.parseValue(depth + 1));
         }
         return new LLSD(arr);
       }

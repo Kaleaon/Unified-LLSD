@@ -119,14 +119,26 @@ public struct LLSDSerialize {
             xml.append(d.description)
             xml.append("</date>")
         case .uri(let u):
-            xml.append("<uri>")
-            xml.append(xmlEscape(u.uriString))
-            xml.append("</uri>")
+            if u.uriString.isEmpty {
+                xml.append("<uri/>")
+            } else {
+                xml.append("<uri>")
+                xml.append(xmlEscape(u.uriString))
+                xml.append("</uri>")
+            }
         case .binary(let b):
-            xml.append("<binary encoding=\"base64\">")
-            xml.append(b.base64EncodedString())
-            xml.append("</binary>")
+            if b.isEmpty {
+                xml.append("<binary/>")
+            } else {
+                xml.append("<binary encoding=\"base64\">")
+                xml.append(b.base64EncodedString())
+                xml.append("</binary>")
+            }
         case .map(let m):
+            if m.isEmpty {
+                xml.append("<map/>")
+                return
+            }
             xml.append("<map>")
             for (k, v) in m {
                 xml.append("<key>")
@@ -136,6 +148,10 @@ public struct LLSDSerialize {
             }
             xml.append("</map>")
         case .array(let a):
+            if a.isEmpty {
+                xml.append("<array/>")
+                return
+            }
             xml.append("<array>")
             for v in a {
                 writeXmlElement(v, into: &xml)
@@ -144,7 +160,7 @@ public struct LLSDSerialize {
         }
     }
 
-    private static func xmlEscape(_ s: String) -> String {
+    public static func xmlEscape(_ s: String) -> String {
         return s.replacingOccurrences(of: "&", with: "&amp;")
                 .replacingOccurrences(of: "<", with: "&lt;")
                 .replacingOccurrences(of: ">", with: "&gt;")
@@ -152,203 +168,56 @@ public struct LLSDSerialize {
                 .replacingOccurrences(of: "'", with: "&apos;")
     }
 
-    private static func xmlUnescape(_ s: String) -> String {
-        return s.replacingOccurrences(of: "&quot;", with: "\"")
-                .replacingOccurrences(of: "&apos;", with: "'")
-                .replacingOccurrences(of: "&#39;", with: "'")
-                .replacingOccurrences(of: "&gt;", with: ">")
-                .replacingOccurrences(of: "&lt;", with: "<")
-                .replacingOccurrences(of: "&amp;", with: "&")
+    public static func xmlUnescape(_ s: String) -> String {
+        var res = s.replacingOccurrences(of: "&lt;", with: "<")
+                   .replacingOccurrences(of: "&gt;", with: ">")
+                   .replacingOccurrences(of: "&quot;", with: "\"")
+                   .replacingOccurrences(of: "&apos;", with: "'")
+                   .replacingOccurrences(of: "&#39;", with: "'")
+                   .replacingOccurrences(of: "&amp;", with: "&")
+        if res.contains("&#") {
+            res = decodeNumericEntities(res)
+        }
+        return res
+    }
+
+    private static func decodeNumericEntities(_ s: String) -> String {
+        var result = ""
+        var index = s.startIndex
+        while index < s.endIndex {
+            if s[index] == "&" {
+                let rest = s[index...]
+                if rest.hasPrefix("&#x") || rest.hasPrefix("&#X") {
+                    if let semi = rest.firstIndex(of: ";") {
+                        let numStart = s.index(index, offsetBy: 3)
+                        let numStr = String(s[numStart..<semi])
+                        if let codePoint = UInt32(numStr, radix: 16), let scalar = UnicodeScalar(codePoint) {
+                            result.append(Character(scalar))
+                            index = s.index(after: semi)
+                            continue
+                        }
+                    }
+                } else if rest.hasPrefix("&#") {
+                    if let semi = rest.firstIndex(of: ";") {
+                        let numStart = s.index(index, offsetBy: 2)
+                        let numStr = String(s[numStart..<semi])
+                        if let codePoint = UInt32(numStr, radix: 10), let scalar = UnicodeScalar(codePoint) {
+                            result.append(Character(scalar))
+                            index = s.index(after: semi)
+                            continue
+                        }
+                    }
+                }
+            }
+            result.append(s[index])
+            index = s.index(after: index)
+        }
+        return result
     }
 
     public static func fromXML(_ xml: String) -> LLSD {
-        var clean = xml.trimmingCharacters(in: .whitespacesAndNewlines)
-        if clean.isEmpty { return .undefined }
-        if clean.hasPrefix("<?xml") {
-            if let range = clean.range(of: "?>") {
-                clean = String(clean[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-        }
-        if clean.hasPrefix("<llsd>") && clean.hasSuffix("</llsd>") {
-            clean = String(clean.dropFirst(6).dropLast(7)).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        return parseXmlValue(clean)
-    }
-
-    private static func parseXmlValue(_ xml: String) -> LLSD {
-        let clean = xml.trimmingCharacters(in: .whitespacesAndNewlines)
-        if clean.isEmpty { return .undefined }
-
-        if clean.hasPrefix("<undef/>") || clean.hasPrefix("<undef />") { return .undefined }
-
-        if let match = regexMatch(clean, pattern: "^<boolean\\s*>(.*?)</boolean>") {
-            let v = match.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return .boolean(v == "true" || v == "1" || v == "t")
-        }
-
-        if let match = regexMatch(clean, pattern: "^<integer\\s*>(.*?)</integer>") {
-            if let i = Int64(match.trimmingCharacters(in: .whitespacesAndNewlines)) {
-                return .integer(i)
-            }
-        }
-
-        if let match = regexMatch(clean, pattern: "^<real\\s*>(.*?)</real>") {
-            let v = match.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if v == "nan" { return .real(Double.nan) }
-            if v == "inf" || v == "+inf" || v == "infinity" { return .real(Double.infinity) }
-            if v == "-inf" || v == "-infinity" { return .real(-Double.infinity) }
-            if let d = Double(v) { return .real(d) }
-        }
-
-        if clean.hasPrefix("<string/>") || clean.hasPrefix("<string />") { return .string("") }
-        if let match = regexMatch(clean, pattern: "^<string\\s*>(.*?)</string>") {
-            return .string(xmlUnescape(match))
-        }
-
-        if clean.hasPrefix("<uuid/>") || clean.hasPrefix("<uuid />") { return .uuid(LLUUID.null) }
-        if let match = regexMatch(clean, pattern: "^<uuid\\s*>(.*?)</uuid>") {
-            if let u = LLUUID(string: match.trimmingCharacters(in: .whitespacesAndNewlines)) {
-                return .uuid(u)
-            }
-        }
-
-        if clean.hasPrefix("<date/>") || clean.hasPrefix("<date />") { return .date(LLDate.null) }
-        if let match = regexMatch(clean, pattern: "^<date\\s*>(.*?)</date>") {
-            if let d = LLDate(isoString: match.trimmingCharacters(in: .whitespacesAndNewlines)) {
-                return .date(d)
-            }
-        }
-
-        if clean.hasPrefix("<uri/>") || clean.hasPrefix("<uri />") { return .uri(LLURI(uriString: "")) }
-        if let match = regexMatch(clean, pattern: "^<uri\\s*>(.*?)</uri>") {
-            return .uri(LLURI(uriString: xmlUnescape(match.trimmingCharacters(in: .whitespacesAndNewlines))))
-        }
-
-        if clean.hasPrefix("<binary/>") || clean.hasPrefix("<binary />") ||
-           clean.hasPrefix("<binary encoding=\"base64\"/>") || clean.hasPrefix("<binary encoding=\"base64\" />") {
-            return .binary(Data())
-        }
-        if let (encoding, content) = parseBinaryXml(clean) {
-            if encoding == "base16" {
-                var bytes = [UInt8]()
-                var index = content.startIndex
-                while index < content.endIndex {
-                    let nextIndex = content.index(index, offsetBy: 2, limitedBy: content.endIndex) ?? content.endIndex
-                    if let byte = UInt8(content[index..<nextIndex], radix: 16) {
-                        bytes.append(byte)
-                    }
-                    index = nextIndex
-                }
-                return .binary(Data(bytes))
-            } else {
-                if let data = Data(base64Encoded: content) {
-                    return .binary(data)
-                }
-            }
-        }
-
-        if clean.hasPrefix("<map>") || clean.hasPrefix("<map/>") || clean.hasPrefix("<map />") {
-            if clean.hasPrefix("<map/>") || clean.hasPrefix("<map />") { return .map([:]) }
-            var map = [String: LLSD]()
-            if let range = clean.range(of: "</map>", options: .backwards) {
-                var inner = String(clean[clean.index(clean.startIndex, offsetBy: 5)..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-                while !inner.isEmpty {
-                    guard let keyMatch = regexMatch(inner, pattern: "^<key\\s*>(.*?)</key>") else { break }
-                    let key = xmlUnescape(keyMatch)
-                    if let keyTagRange = inner.range(of: "</key>") {
-                        inner = String(inner[keyTagRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
-                    } else { break }
-
-                    let valEndIdx = findMatchingXmlEndTag(inner)
-                    guard valEndIdx > 0 else { break }
-                    let valXml = String(inner[..<inner.index(inner.startIndex, offsetBy: valEndIdx)])
-                    map[key] = parseXmlValue(valXml)
-                    inner = String(inner[inner.index(inner.startIndex, offsetBy: valEndIdx)...]).trimmingCharacters(in: .whitespacesAndNewlines)
-                }
-            }
-            return .map(map)
-        }
-
-        if clean.hasPrefix("<array>") || clean.hasPrefix("<array/>") {
-            if clean.hasPrefix("<array/>") { return .array([]) }
-            var arr = [LLSD]()
-            if let range = clean.range(of: "</array>", options: .backwards) {
-                var inner = String(clean[clean.index(clean.startIndex, offsetBy: 7)..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-                while !inner.isEmpty {
-                    let valEndIdx = findMatchingXmlEndTag(inner)
-                    guard valEndIdx > 0 else { break }
-                    let valXml = String(inner[..<inner.index(inner.startIndex, offsetBy: valEndIdx)])
-                    arr.append(parseXmlValue(valXml))
-                    inner = String(inner[inner.index(inner.startIndex, offsetBy: valEndIdx)...]).trimmingCharacters(in: .whitespacesAndNewlines)
-                }
-            }
-            return .array(arr)
-        }
-
-        return .undefined
-    }
-
-    private static func regexMatch(_ str: String, pattern: String) -> String? {
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators]) else { return nil }
-        let nsString = str as NSString
-        guard let match = regex.firstMatch(in: str, options: [], range: NSRange(location: 0, length: nsString.length)),
-              match.numberOfRanges > 1 else { return nil }
-        return nsString.substring(with: match.range(at: 1))
-    }
-
-    private static func parseBinaryXml(_ str: String) -> (String, String)? {
-        guard let regex = try? NSRegularExpression(pattern: "^<binary(?:\\s+encoding=\"([^\"]*)\")?\\s*>(.*?)</binary>", options: [.dotMatchesLineSeparators]) else { return nil }
-        let nsString = str as NSString
-        guard let match = regex.firstMatch(in: str, options: [], range: NSRange(location: 0, length: nsString.length)) else { return nil }
-        let enc = match.range(at: 1).location != NSNotFound ? nsString.substring(with: match.range(at: 1)).lowercased() : "base64"
-        let content = nsString.substring(with: match.range(at: 2)).trimmingCharacters(in: .whitespacesAndNewlines)
-        return (enc, content)
-    }
-
-    private static func findMatchingXmlEndTag(_ xml: String) -> Int {
-        let clean = xml.trimmingCharacters(in: .whitespaces)
-        guard clean.hasPrefix("<") else { return -1 }
-        let spaceIdx = clean.firstIndex(of: " ")
-        let closeAngleIdx = clean.firstIndex(of: ">")
-        guard let closeAngle = closeAngleIdx else { return -1 }
-
-        var tagName = ""
-        if let space = spaceIdx, space < closeAngle {
-            tagName = String(clean[clean.index(after: clean.startIndex)..<space])
-        } else {
-            tagName = String(clean[clean.index(after: clean.startIndex)..<closeAngle])
-        }
-        if tagName.hasSuffix("/") || clean[..<clean.index(after: closeAngle)].hasSuffix("/>") {
-            return clean.distance(from: clean.startIndex, to: clean.index(after: closeAngle))
-        }
-
-        let closingTag = "</\(tagName)>"
-        var depth = 0
-        var pos = clean.startIndex
-
-        while pos < clean.endIndex {
-            let sub = clean[pos...]
-            guard let nextCloseRange = sub.range(of: closingTag) else { return -1 }
-            let nextOpenRange = sub.range(of: "<\(tagName)")
-
-            if let nextOpen = nextOpenRange, nextOpen.lowerBound < nextCloseRange.lowerBound {
-                if let endOpenAngle = clean[nextOpen.lowerBound...].firstIndex(of: ">") {
-                    if clean[clean.index(before: endOpenAngle)] != "/" {
-                        depth += 1
-                    }
-                    pos = clean.index(after: endOpenAngle)
-                } else {
-                    return -1
-                }
-            } else {
-                depth -= 1
-                pos = nextCloseRange.upperBound
-                if depth == 0 {
-                    return clean.distance(from: clean.startIndex, to: pos)
-                }
-            }
-        }
-        return -1
+        let parser = LLSDXMLParser(input: xml)
+        return parser.parse()
     }
 
     // --- Binary ---
@@ -930,5 +799,303 @@ private class SwiftNotationParser {
         }
         if index < text.endIndex && peek() == "]" { consume() }
         return .array(arr)
+    }
+}
+
+private class LLSDXMLParser {
+    struct TagToken {
+        let name: String
+        let attributes: [String: String]
+        let isEnd: Bool
+        let isSelfClosing: Bool
+    }
+
+    private let input: String
+    private var index: String.Index
+    private static let maxDepth = 256
+
+    init(input: String) {
+        self.input = input
+        self.index = input.startIndex
+    }
+
+    func parse() -> LLSD {
+        while index < input.endIndex {
+            skipWhitespaceAndComments()
+            if index >= input.endIndex { break }
+            if input[index] == "<" {
+                if let tag = readTagToken() {
+                    if tag.isEnd { continue }
+                    if tag.name.lowercased() == "llsd" {
+                        if tag.isSelfClosing { return .undefined }
+                        return parseValue(depth: 0)
+                    } else {
+                        return parseElement(tag: tag, depth: 0)
+                    }
+                }
+            } else {
+                index = input.index(after: index)
+            }
+        }
+        return .undefined
+    }
+
+    private func parseValue(depth: Int) -> LLSD {
+        guard depth <= LLSDXMLParser.maxDepth else { return .undefined }
+        while index < input.endIndex {
+            skipWhitespaceAndComments()
+            if index >= input.endIndex { break }
+            if input[index] == "<" {
+                let saved = index
+                if let tag = readTagToken() {
+                    if tag.isEnd {
+                        if tag.name.lowercased() == "llsd" { return .undefined }
+                        return .undefined
+                    }
+                    return parseElement(tag: tag, depth: depth)
+                } else {
+                    index = saved
+                    break
+                }
+            } else {
+                index = input.index(after: index)
+            }
+        }
+        return .undefined
+    }
+
+    private func parseElement(tag: TagToken, depth: Int) -> LLSD {
+        guard depth <= LLSDXMLParser.maxDepth else { return .undefined }
+        let name = tag.name.lowercased()
+
+        if tag.isSelfClosing {
+            switch name {
+            case "undef": return .undefined
+            case "boolean": return .boolean(false)
+            case "integer": return .integer(0)
+            case "real": return .real(0.0)
+            case "string": return .string("")
+            case "uuid": return .uuid(.null)
+            case "date": return .date(.null)
+            case "uri": return .uri(LLURI(uriString: ""))
+            case "binary": return .binary(Data())
+            case "map": return .map([:])
+            case "array": return .array([])
+            default: return .undefined
+            }
+        }
+
+        switch name {
+        case "undef":
+            _ = readContentUntilEndTag(name)
+            return .undefined
+        case "boolean":
+            let raw = readContentUntilEndTag(name).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return .boolean(raw == "true" || raw == "1" || raw == "t")
+        case "integer":
+            let raw = readContentUntilEndTag(name).trimmingCharacters(in: .whitespacesAndNewlines)
+            return .integer(Int64(raw) ?? 0)
+        case "real":
+            let raw = readContentUntilEndTag(name).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if raw == "nan" { return .real(Double.nan) }
+            if raw == "inf" || raw == "+inf" || raw == "infinity" { return .real(Double.infinity) }
+            if raw == "-inf" || raw == "-infinity" { return .real(-Double.infinity) }
+            return .real(Double(raw) ?? 0.0)
+        case "string":
+            let raw = readContentUntilEndTag(name)
+            return .string(LLSDSerialize.xmlUnescape(raw))
+        case "uuid":
+            let raw = readContentUntilEndTag(name).trimmingCharacters(in: .whitespacesAndNewlines)
+            return .uuid(LLUUID(string: raw) ?? .null)
+        case "date":
+            let raw = readContentUntilEndTag(name).trimmingCharacters(in: .whitespacesAndNewlines)
+            return .date(LLDate(isoString: raw) ?? .null)
+        case "uri":
+            let raw = readContentUntilEndTag(name).trimmingCharacters(in: .whitespacesAndNewlines)
+            return .uri(LLURI(uriString: LLSDSerialize.xmlUnescape(raw)))
+        case "binary":
+            let raw = readContentUntilEndTag(name)
+                .replacingOccurrences(of: "\n", with: "")
+                .replacingOccurrences(of: "\r", with: "")
+                .replacingOccurrences(of: " ", with: "")
+                .replacingOccurrences(of: "\t", with: "")
+            let encoding = tag.attributes["encoding"]?.lowercased()
+            if encoding == "base16" {
+                var bytes = [UInt8]()
+                var idx = raw.startIndex
+                while idx < raw.endIndex {
+                    let nextIdx = raw.index(idx, offsetBy: 2, limitedBy: raw.endIndex) ?? raw.endIndex
+                    if let byte = UInt8(raw[idx..<nextIdx], radix: 16) {
+                        bytes.append(byte)
+                    }
+                    idx = nextIdx
+                }
+                return .binary(Data(bytes))
+            }
+            let data = Data(base64Encoded: raw) ?? Data()
+            return .binary(data)
+        case "map":
+            var map = [String: LLSD]()
+            while index < input.endIndex {
+                skipWhitespaceAndComments()
+                if index >= input.endIndex { break }
+                if input[index] == "<" {
+                    guard let childTag = readTagToken() else { break }
+                    if childTag.isEnd {
+                        if childTag.name.lowercased() == "map" {
+                            return .map(map)
+                        }
+                        continue
+                    }
+                    if childTag.name.lowercased() == "key" {
+                        let keyName: String
+                        if childTag.isSelfClosing {
+                            keyName = ""
+                        } else {
+                            let rawKey = readContentUntilEndTag("key")
+                            keyName = LLSDSerialize.xmlUnescape(rawKey)
+                        }
+                        let val = parseValue(depth: depth + 1)
+                        map[keyName] = val
+                    }
+                } else {
+                    index = input.index(after: index)
+                }
+            }
+            return .map(map)
+        case "array":
+            var array = [LLSD]()
+            while index < input.endIndex {
+                skipWhitespaceAndComments()
+                if index >= input.endIndex { break }
+                if input[index] == "<" {
+                    guard let childTag = readTagToken() else { break }
+                    if childTag.isEnd {
+                        if childTag.name.lowercased() == "array" {
+                            return .array(array)
+                        }
+                        continue
+                    }
+                    let childVal = parseElement(tag: childTag, depth: depth + 1)
+                    array.append(childVal)
+                } else {
+                    index = input.index(after: index)
+                }
+            }
+            return .array(array)
+        default:
+            return .undefined
+        }
+    }
+
+    private func skipWhitespaceAndComments() {
+        while index < input.endIndex {
+            let ch = input[index]
+            if ch == " " || ch == "\t" || ch == "\r" || ch == "\n" {
+                index = input.index(after: index)
+                continue
+            }
+            if ch == "<" {
+                let rest = input[index...]
+                if rest.hasPrefix("<!--") {
+                    if let end = rest.range(of: "-->") {
+                        index = end.upperBound
+                        continue
+                    } else {
+                        index = input.endIndex
+                        break
+                    }
+                }
+                if rest.hasPrefix("<?") {
+                    if let end = rest.range(of: "?>") {
+                        index = end.upperBound
+                        continue
+                    } else {
+                        index = input.endIndex
+                        break
+                    }
+                }
+            }
+            break
+        }
+    }
+
+    private func readTagToken() -> TagToken? {
+        guard index < input.endIndex, input[index] == "<" else { return nil }
+        guard let close = input[index...].firstIndex(of: ">") else { return nil }
+        let tagStr = String(input[input.index(after: index)..<close]).trimmingCharacters(in: .whitespacesAndNewlines)
+        index = input.index(after: close)
+
+        if tagStr.hasPrefix("/") {
+            let name = String(tagStr.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
+            return TagToken(name: name, attributes: [:], isEnd: true, isSelfClosing: false)
+        }
+
+        var isSelfClosing = false
+        var content = tagStr
+        if content.hasSuffix("/") {
+            isSelfClosing = true
+            content = String(content.dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        let parts = content.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
+        guard let tagName = parts.first else { return nil }
+
+        var attrs = [String: String]()
+        if parts.count > 1 {
+            let attrString = content.dropFirst(tagName.count).trimmingCharacters(in: .whitespacesAndNewlines)
+            let attrPairs = attrString.components(separatedBy: " ")
+            for pair in attrPairs {
+                let kv = pair.components(separatedBy: "=")
+                if kv.count == 2 {
+                    let k = kv[0].trimmingCharacters(in: .whitespacesAndNewlines)
+                    let v = kv[1].trimmingCharacters(in: CharacterSet(charactersIn: "\"'\t\r\n "))
+                    attrs[k] = v
+                }
+            }
+        }
+
+        return TagToken(name: tagName, attributes: attrs, isEnd: false, isSelfClosing: isSelfClosing)
+    }
+
+    private func readContentUntilEndTag(_ tagName: String) -> String {
+        var content = ""
+        let endTagLower = "</" + tagName.lowercased() + ">"
+        let endTagLowerWithSpace = "</" + tagName.lowercased() + " "
+
+        while index < input.endIndex {
+            let rest = input[index...].lowercased()
+            if rest.hasPrefix(endTagLower) || rest.hasPrefix(endTagLowerWithSpace) {
+                if let close = input[index...].firstIndex(of: ">") {
+                    index = input.index(after: close)
+                }
+                break
+            }
+
+            if input[index...].hasPrefix("<![CDATA[") {
+                index = input.index(index, offsetBy: 9)
+                if let endRange = input[index...].range(of: "]]>") {
+                    content.append(contentsOf: input[index..<endRange.lowerBound])
+                    index = endRange.upperBound
+                } else {
+                    content.append(contentsOf: input[index...])
+                    index = input.endIndex
+                }
+                continue
+            }
+
+            if input[index...].hasPrefix("<!--") {
+                if let endRange = input[index...].range(of: "-->") {
+                    index = endRange.upperBound
+                } else {
+                    index = input.endIndex
+                }
+                continue
+            }
+
+            content.append(input[index])
+            index = input.index(after: index)
+        }
+        return content
     }
 }
