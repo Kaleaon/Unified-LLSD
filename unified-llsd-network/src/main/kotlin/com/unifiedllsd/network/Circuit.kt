@@ -92,6 +92,9 @@ open class Circuit(val circuitCode: Long) {
         return result
     }
 
+    fun getPacketsToResend(timeout: java.time.Duration, maxRetries: Int = 3): List<UnackedPacket> =
+        getPacketsToResend(timeout.toMillis(), maxRetries)
+
     fun getPacketsToResend(timeoutMillis: Long, maxRetries: Int = 3): List<UnackedPacket> = synchronized(lock) {
         val now = System.currentTimeMillis()
         val resendList = mutableListOf<UnackedPacket>()

@@ -46,6 +46,9 @@ export class LLSDSerialize {
   // --- Auto-detect Parse ---
   public static parse(data: Uint8Array | string): LLSD {
     if (data instanceof Uint8Array) {
+      if (data.length === 0) {
+        return LLSD.undefined;
+      }
       if (data.length >= 2 && data[0] === 60 && data[1] === 63) { // '<?'
         const headerStr = Buffer.from(data.subarray(0, Math.min(64, data.length))).toString('ascii');
         if (headerStr.includes('llsd/binary')) {
@@ -55,6 +58,12 @@ export class LLSDSerialize {
           return NotationCodec.fromNotation(Buffer.from(data).toString('utf-8'));
         }
         if (headerStr.includes('xml') || headerStr.includes('llsd')) {
+          return XmlCodec.fromXML(Buffer.from(data).toString('utf-8'));
+        }
+      }
+      if (data.length >= 6 && data[0] === 60) { // '<'
+        const prefix = Buffer.from(data.subarray(0, Math.min(16, data.length))).toString('ascii').trimStart();
+        if (prefix.startsWith('<llsd')) {
           return XmlCodec.fromXML(Buffer.from(data).toString('utf-8'));
         }
       }
