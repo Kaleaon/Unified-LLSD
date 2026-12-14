@@ -88,6 +88,11 @@ public enum LLSD: Equatable, Codable {
         return LLURI(uriString: "")
     }
 
+    public func asBinary() -> Data {
+        if case .binary(let b) = self { return b }
+        return Data()
+    }
+
     public subscript(key: String) -> LLSD {
         get {
             if case .map(let m) = self { return m[key] ?? .undefined }

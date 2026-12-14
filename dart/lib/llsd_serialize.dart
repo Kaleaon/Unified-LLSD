@@ -6,10 +6,71 @@ import 'lluuid.dart';
 import 'lldate.dart';
 import 'lluri.dart';
 
+enum LLSDFormat { xml, binary, notation }
+
 class LLSDSerialize {
   static const String binaryHeader = "<?llsd/binary?>\n";
   static const String notationHeader = "<?llsd/notation?>\n";
   static const String xmlHeader = '<?xml version="1.0" encoding="UTF-8"?>\n';
+
+  // --- Auto-Detection & General Parse ---
+  static LLSD parse(Uint8List bytes) {
+    if (bytes.isEmpty) return LLSD.undefined;
+    final format = detectFormat(bytes);
+    switch (format) {
+      case LLSDFormat.binary:
+        return fromBinary(bytes);
+      case LLSDFormat.notation:
+        return fromNotation(utf8.decode(bytes, allowMalformed: true));
+      case LLSDFormat.xml:
+        return fromXML(utf8.decode(bytes, allowMalformed: true));
+    }
+  }
+
+  static LLSD parseString(String string) {
+    final clean = string.trim();
+    if (clean.startsWith('<? llsd/binary ?>') ||
+        clean.startsWith('<?llsd/binary?>')) {
+      return fromBinary(Uint8List.fromList(utf8.encode(string)));
+    }
+    if (clean.startsWith('<? llsd/notation ?>') ||
+        clean.startsWith('<?llsd/notation?>')) {
+      return fromNotation(string);
+    }
+    return fromXML(string);
+  }
+
+  static LLSDFormat detectFormat(Uint8List bytes) {
+    if (bytes.length >= 2 && bytes[0] == 0x3c && bytes[1] == 0x3f) {
+      // "<?"
+      final prefix = utf8.decode(
+          bytes.sublist(0, bytes.length < 64 ? bytes.length : 64),
+          allowMalformed: true);
+      if (prefix.contains('llsd/binary')) return LLSDFormat.binary;
+      if (prefix.contains('llsd/notation')) return LLSDFormat.notation;
+      if (prefix.contains('xml')) return LLSDFormat.xml;
+    }
+    if (bytes.isNotEmpty) {
+      final tag = bytes[0];
+      if (tag == 0x3c) return LLSDFormat.xml; // '<'
+      if (tag == 0x21 ||
+          tag == 0x31 ||
+          tag == 0x30 ||
+          tag == 0x69 ||
+          tag == 0x72 ||
+          tag == 0x73 ||
+          tag == 0x53 ||
+          tag == 0x75 ||
+          tag == 0x64 ||
+          tag == 0x6c ||
+          tag == 0x62 ||
+          tag == 0x7b ||
+          tag == 0x5b) {
+        return LLSDFormat.binary;
+      }
+    }
+    return LLSDFormat.xml;
+  }
 
   // --- XML ---
   static String toXML(LLSD sd, {bool withDeclaration = false}) {
@@ -576,6 +637,13 @@ class _BinaryParser {
         final strBytes = bytes.sublist(pos, pos + len);
         pos += len;
         return LLSD.stringVal(utf8.decode(strBytes));
+      case 83: // 'S' (Short string)
+        if (pos + 1 > bytes.length) return LLSD.undefined;
+        final len = bytes[pos++];
+        if (pos + len > bytes.length) return LLSD.undefined;
+        final strBytes = bytes.sublist(pos, pos + len);
+        pos += len;
+        return LLSD.stringVal(utf8.decode(strBytes));
       case 100: // 'd'
         if (pos + 8 > bytes.length) return LLSD.undefined;
         final seconds = view.getFloat64(pos, Endian.little);
@@ -604,13 +672,25 @@ class _BinaryParser {
         final map = <String, LLSD>{};
         for (var i = 0; i < count; i++) {
           if (pos >= bytes.length) break;
-          if (bytes[pos] == 107) pos++; // 'k'
-          if (pos + 4 > bytes.length) break;
-          final keyLen = view.getUint32(pos, Endian.big);
-          pos += 4;
-          if (pos + keyLen > bytes.length) break;
-          final key = utf8.decode(bytes.sublist(pos, pos + keyLen));
-          pos += keyLen;
+          final keyTag = bytes[pos];
+          String key;
+          if (keyTag == 83) {
+            // 'S' short string key
+            pos++;
+            if (pos + 1 > bytes.length) break;
+            final keyLen = bytes[pos++];
+            if (pos + keyLen > bytes.length) break;
+            key = utf8.decode(bytes.sublist(pos, pos + keyLen));
+            pos += keyLen;
+          } else {
+            if (keyTag == 107 || keyTag == 115) pos++; // 'k' or 's'
+            if (pos + 4 > bytes.length) break;
+            final keyLen = view.getUint32(pos, Endian.big);
+            pos += 4;
+            if (pos + keyLen > bytes.length) break;
+            key = utf8.decode(bytes.sublist(pos, pos + keyLen));
+            pos += keyLen;
+          }
           final val = _parseValue();
           map[key] = val;
         }

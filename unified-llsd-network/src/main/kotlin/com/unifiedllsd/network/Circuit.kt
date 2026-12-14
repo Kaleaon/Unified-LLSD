@@ -104,6 +104,11 @@ open class Circuit(val circuitCode: Long) {
         }
 
     fun getPacketsToResend(
+        timeout: java.time.Duration,
+        maxRetries: Int = 3,
+    ): List<UnackedPacket> = getPacketsToResend(timeout.toMillis(), maxRetries)
+
+    fun getPacketsToResend(
         timeoutMillis: Long,
         maxRetries: Int = 3,
     ): List<UnackedPacket> =

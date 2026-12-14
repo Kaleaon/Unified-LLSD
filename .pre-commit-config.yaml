@@ -62,7 +62,7 @@ repos:
 
       - id: dotnet-format
         name: dotnet-format
-        entry: dotnet format csharp/Linkpoint.LLSD.slnx --verify-no-changes
+        entry: bash -c 'dotnet format csharp/Linkpoint.LLSD/Linkpoint.LLSD.csproj --verify-no-changes && dotnet format csharp/Linkpoint.LLSD.Tests/Linkpoint.LLSD.Tests.csproj --verify-no-changes'
         language: system
         types: [c#]
         pass_filenames: false
