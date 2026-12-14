@@ -107,35 +107,35 @@ class LLURI private constructor(
     override fun hashCode(): Int = asString().hashCode()
 
     companion object {
-        private const val UNRESERVED = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
-        private val UNRESERVED_SORTED = UNRESERVED.toSortedSet().joinToString("")
-        private val QUERY_VALUE_ALLOWED = UNRESERVED + ":@!$'()*,="
-        private val QUERY_VARIABLE_ALLOWED = UNRESERVED + ":@!$'()*,"
+        val HIERARCHICAL_SCHEMES: Set<String> = setOf("http", "https", "ftp", "hop", "secondlife", "x-grid-location-info")
 
-        private val HEX_DIGITS =
-            charArrayOf(
-                '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F',
-            )
+        private const val UNRESERVED_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+        private val UNRESERVED_SORTED = UNRESERVED_CHARS.toSortedSet().joinToString("")
+        private const val QUERY_VALUE_ALLOWED_CHARS = UNRESERVED_CHARS + ":@!$'()*,="
+        private const val QUERY_VARIABLE_ALLOWED_CHARS = UNRESERVED_CHARS + ":@!$'()*,"
 
-        private val UNRESERVED_TABLE =
-            BooleanArray(128).apply {
-                for (ch in UNRESERVED) {
-                    if (ch.code < 128) this[ch.code] = true
+        private fun createAsciiMask(allowedChars: String): BooleanArray {
+            val mask = BooleanArray(128)
+            for (c in allowedChars) {
+                val code = c.code
+                if (code in 0..127) {
+                    mask[code] = true
                 }
             }
+            return mask
+        }
 
-        private val QUERY_VALUE_TABLE =
-            BooleanArray(128).apply {
-                for (ch in QUERY_VALUE_ALLOWED) {
-                    if (ch.code < 128) this[ch.code] = true
-                }
-            }
+        val UNRESERVED: BooleanArray = createAsciiMask(UNRESERVED_CHARS)
+        val QUERY_VALUE_ALLOWED: BooleanArray = createAsciiMask(QUERY_VALUE_ALLOWED_CHARS)
+        val QUERY_VARIABLE_ALLOWED: BooleanArray = createAsciiMask(QUERY_VARIABLE_ALLOWED_CHARS)
 
-        private val QUERY_VARIABLE_TABLE =
-            BooleanArray(128).apply {
-                for (ch in QUERY_VARIABLE_ALLOWED) {
-                    if (ch.code < 128) this[ch.code] = true
-                }
+        val UNRESERVED_MASK: BooleanArray get() = UNRESERVED
+        val QUERY_VALUE_ALLOWED_MASK: BooleanArray get() = QUERY_VALUE_ALLOWED
+        val QUERY_VARIABLE_ALLOWED_MASK: BooleanArray get() = QUERY_VARIABLE_ALLOWED
+
+        val HEX_TABLE: Array<String> =
+            Array(256) { i ->
+                "%%%02X".format(i)
             }
 
         fun fromString(s: String): LLURI {
@@ -160,8 +160,7 @@ class LLURI private constructor(
             var path = opaque
             var query = ""
 
-            val hierarchical = setOf("http", "https", "ftp", "hop", "secondlife", "x-grid-location-info")
-            if (scheme in hierarchical && opaque.startsWith("//")) {
+            if (scheme in HIERARCHICAL_SCHEMES && opaque.startsWith("//")) {
                 val withoutSlashes = opaque.substring(2)
                 val slashIdx = withoutSlashes.indexOf('/')
                 val queryIdx = withoutSlashes.indexOf('?')
@@ -204,11 +203,16 @@ class LLURI private constructor(
             return LLURI(scheme, opaque, authority, escapedPath, escapedQuery)
         }
 
-        fun escape(str: String): String = escapeWithAllowed(str, UNRESERVED_SORTED, sorted = true)
+        fun escape(str: String): String = escapeWithAllowed(str, UNRESERVED)
 
-        fun escapeQueryValue(str: String): String = escapeWithAllowed(str, QUERY_VALUE_ALLOWED, sorted = false)
+        fun escapeQueryValue(str: String): String = escapeWithAllowed(str, QUERY_VALUE_ALLOWED)
 
-        fun escapeQueryVariable(str: String): String = escapeWithAllowed(str, QUERY_VARIABLE_ALLOWED, sorted = false)
+        fun escapeQueryVariable(str: String): String = escapeWithAllowed(str, QUERY_VARIABLE_ALLOWED)
+
+        fun escapeWithAllowed(
+            str: String,
+            allowedMask: BooleanArray,
+        ): String = escapeWithTable(str, allowedMask, null)
 
         fun escapeWithAllowed(
             str: String,
@@ -219,22 +223,36 @@ class LLURI private constructor(
 
             val (table, customNonAsciiSet) =
                 when {
-                    allowed === UNRESERVED || allowed === UNRESERVED_SORTED || allowed == UNRESERVED || allowed == UNRESERVED_SORTED ->
-                        UNRESERVED_TABLE to null
-                    allowed === QUERY_VALUE_ALLOWED || allowed == QUERY_VALUE_ALLOWED ->
-                        QUERY_VALUE_TABLE to null
-                    allowed === QUERY_VARIABLE_ALLOWED || allowed == QUERY_VARIABLE_ALLOWED ->
-                        QUERY_VARIABLE_TABLE to null
+                    allowed === UNRESERVED_CHARS ||
+                        allowed === UNRESERVED_SORTED ||
+                        allowed == UNRESERVED_CHARS ||
+                        allowed == UNRESERVED_SORTED ->
+                        UNRESERVED to null
+                    allowed === QUERY_VALUE_ALLOWED_CHARS || allowed == QUERY_VALUE_ALLOWED_CHARS ->
+                        QUERY_VALUE_ALLOWED to null
+                    allowed === QUERY_VARIABLE_ALLOWED_CHARS || allowed == QUERY_VARIABLE_ALLOWED_CHARS ->
+                        QUERY_VARIABLE_ALLOWED to null
                     else ->
                         buildCustomLookupTable(allowed)
                 }
 
+            return escapeWithTable(str, table, customNonAsciiSet)
+        }
+
+        private fun escapeWithTable(
+            str: String,
+            table: BooleanArray,
+            customNonAsciiSet: Set<Char>?,
+        ): String {
+            if (str.isEmpty()) return str
+
             var firstDirtyIndex = -1
             for (i in 0 until str.length) {
                 val c = str[i]
+                val code = c.code
                 val isAllowed =
-                    if (c.code < 128) {
-                        table[c.code]
+                    if (code < 128) {
+                        code < table.size && table[code]
                     } else {
                         customNonAsciiSet?.contains(c) == true
                     }
@@ -254,22 +272,24 @@ class LLURI private constructor(
             var i = firstDirtyIndex
             while (i < str.length) {
                 val c = str[i]
-                if (c.code < 128) {
-                    if (table[c.code]) {
+                val code = c.code
+                if (code < 128) {
+                    if (code < table.size && table[code]) {
                         sb.append(c)
                     } else {
-                        appendPercentByte(sb, c.code)
+                        appendPercentByte(sb, code)
                     }
                     i++
                 } else {
                     if (customNonAsciiSet?.contains(c) == true) {
                         sb.append(c)
+                        i++
                     } else if (c.isHighSurrogate() && i + 1 < str.length && str[i + 1].isLowSurrogate()) {
                         val cp = Character.toCodePoint(c, str[i + 1])
                         encodeCodePointToUtf8(sb, cp)
                         i += 2
                     } else {
-                        encodeCodePointToUtf8(sb, c.code)
+                        encodeCodePointToUtf8(sb, code)
                         i++
                     }
                 }
@@ -297,9 +317,7 @@ class LLURI private constructor(
             sb: StringBuilder,
             b: Int,
         ) {
-            sb.append('%')
-            sb.append(HEX_DIGITS[(b ushr 4) and 0x0F])
-            sb.append(HEX_DIGITS[b and 0x0F])
+            sb.append(HEX_TABLE[b and 0xFF])
         }
 
         private fun encodeCodePointToUtf8(
@@ -347,8 +365,16 @@ class LLURI private constructor(
             }
 
         private fun encodeChar(c: Char): String {
+            val code = c.code
+            if (code < 128) {
+                return HEX_TABLE[code]
+            }
             val bytes = c.toString().toByteArray(Charsets.UTF_8)
-            return bytes.joinToString("") { b -> "%%%02X".format(b) }
+            return buildString(bytes.size * 3) {
+                for (b in bytes) {
+                    append(HEX_TABLE[b.toInt() and 0xFF])
+                }
+            }
         }
 
         private fun defaultPortForScheme(scheme: String): Int =
