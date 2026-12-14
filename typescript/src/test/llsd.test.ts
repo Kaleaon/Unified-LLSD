@@ -2,17 +2,26 @@ import test from 'node:test';
 import assert from 'node:assert';
 import {
   LLSD,
+  LLSDValue,
+  LLUUID,
+  LLDate,
+  LLSDDate,
+  LLURI,
+  LLSDSerialize,
+  Vector2,
+  Vector3,
+  JointInfluence,
+  GLTFMaterialAdapter,
+  MeshBlockAdapter,
+  TextureTransformAdapter,
+  DetailLevel,
+  CapabilityClient,
+  EventQueueClient,
   UIComponent,
   bindKeyboardHandlers,
   applyFocusRingStyle,
   sanitizeCSSFocusRules
-} from '../llsd.js';
-import { LLUUID } from '../lluuid.js';
-import { LLDate } from '../lldate.js';
-import { LLURI } from '../lluri.js';
-import { LLSDSerialize } from '../llsd_serialize.js';
-import { CapabilityClient } from '../capability_client.js';
-import { EventQueueClient } from '../event_queue_client.js';
+} from '../index.js';
 
 test('64-bit integer handling', () => {
   const bigInt = 9223372036854775807n;
@@ -455,4 +464,57 @@ test('EventQueueClient long-poll 502/504 timeout reset vs 500 backoff', async ()
     // Expected error
   }
   assert.strictEqual(eqClient.currentDelay, 2000);
+});
+
+test('XML roundtrip and auto-detect via LLSDValue helpers', () => {
+  const mapVal = LLSDValue.map({
+    bool_true: LLSDValue.boolean(true),
+    int_val: LLSDValue.integer(100),
+    string_val: LLSDValue.string('hello & world')
+  });
+
+  const xmlStr = LLSDSerialize.toXML(mapVal);
+  const parsed = LLSDSerialize.parse(xmlStr);
+  assert.strictEqual(parsed.get('bool_true').asBoolean(), true);
+  assert.strictEqual(parsed.get('int_val').asInteger(), 100);
+  assert.strictEqual(parsed.get('string_val').asString(), 'hello & world');
+});
+
+test('JSON roundtrip and auto-detect', () => {
+  const original = LLSDValue.map({
+    key1: LLSDValue.string('value1'),
+    key2: LLSDValue.integer(123)
+  });
+  const jsonStr = LLSDSerialize.toJSON(original);
+  const back = LLSDSerialize.fromJSON(jsonStr);
+  assert.strictEqual(back.get('key1').asString(), 'value1');
+  assert.strictEqual(back.get('key2').asInteger(), 123);
+
+  const autoParsed = LLSDSerialize.parse(jsonStr);
+  assert.strictEqual(autoParsed.get('key1').asString(), 'value1');
+  assert.strictEqual(autoParsed.get('key2').asInteger(), 123);
+});
+
+test('Executable schema adapter classes and packing utilities', () => {
+  const v2 = new Vector2(1.0, 2.0);
+  assert.deepStrictEqual(Array.from(v2.getPacked()), [1.0, 2.0]);
+
+  const v3 = new Vector3(1.0, 2.0, 3.0);
+  assert.deepStrictEqual(Array.from(v3.getPacked()), [1.0, 2.0, 3.0]);
+
+  const ji = new JointInfluence(5, 0.75);
+  assert.deepStrictEqual(Array.from(ji.getPacked()), [5, 0.75]);
+
+  const tt = new TextureTransformAdapter(2.0, 3.0, 1.0, 0.5, 0.25);
+  const mat = new GLTFMaterialAdapter(0, 0.5, false, [tt]);
+  assert.strictEqual(mat.getPackedTransforms().length, 8);
+  assert.strictEqual(mat.getPacked(0).length, 8);
+
+  const block = new MeshBlockAdapter(DetailLevel.HIGHEST, [v3], [v3], [v2], [ji]);
+  assert.deepStrictEqual(Array.from(block.getPackedPositions()), [1.0, 2.0, 3.0]);
+  assert.deepStrictEqual(Array.from(block.getPackedNormals()), [1.0, 2.0, 3.0]);
+  assert.deepStrictEqual(Array.from(block.getPackedTexCoords()), [1.0, 2.0]);
+
+  const d = new LLSDDate(123456789.0);
+  assert.strictEqual(d.getSecondsSinceEpoch(), 123456789.0);
 });

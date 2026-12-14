@@ -2,6 +2,7 @@
 import {
   LLSD,
   LLSDType,
+  LLSDException,
   LLUUID,
   LLDate,
   LLSDDate,
@@ -10,7 +11,7 @@ import {
   LLSDBinary
 } from '@unified-llsd/typescript';
 
-export { LLSD, LLSDType, LLUUID, LLDate, LLSDDate, LLURI, LLSDURI, LLSDBinary };
+export { LLSD, LLSDType, LLSDException, LLUUID, LLDate, LLSDDate, LLURI, LLSDURI, LLSDBinary };
 
 /**
  * Legacy @unified-llsd/viewer LLSDValue wrapper backed by canonical @unified-llsd/typescript LLSD.

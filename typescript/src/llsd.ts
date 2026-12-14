@@ -27,6 +27,15 @@ export enum LLSDType {
   ARRAY = 'array',
 }
 
+export class LLSDException extends Error {
+  public readonly cause?: Error;
+  constructor(message: string, cause?: Error) {
+    super(message);
+    this.name = 'LLSDException';
+    this.cause = cause;
+  }
+}
+
 export class LLSD {
   public readonly type: LLSDType;
   private readonly value: any;
@@ -62,6 +71,9 @@ export class LLSD {
     } else if (val instanceof LLDate) {
       this.type = LLSDType.Date;
       this.value = val;
+    } else if (val instanceof Date) {
+      this.type = LLSDType.Date;
+      this.value = new LLDate(val);
     } else if (val instanceof LLURI) {
       this.type = LLSDType.URI;
       this.value = val;
@@ -274,9 +286,37 @@ export class LLSD {
   public static emptyArray(): LLSD {
     return new LLSD([]);
   }
+
+  public getContent(): any {
+    switch (this.type) {
+      case LLSDType.Undefined: return null;
+      case LLSDType.Boolean: return this.asBoolean();
+      case LLSDType.Integer: return this.asInteger();
+      case LLSDType.Real: return this.asReal();
+      case LLSDType.String: return this.asString();
+      case LLSDType.UUID: return this.asUUID().toString();
+      case LLSDType.Date: return this.asDate().date;
+      case LLSDType.URI: return new URL(this.asURI().toString());
+      case LLSDType.Binary: return this.asBinary();
+      case LLSDType.Map: {
+        const res: Record<string, any> = {};
+        this.asMap().forEach((v, k) => {
+          res[k] = v.getContent();
+        });
+        return res;
+      }
+      case LLSDType.Array:
+        return this.asArray().map(item => item.getContent());
+      default:
+        return null;
+    }
+  }
 }
 
 export { LLSD as LLSDValue };
+export type LLSDMap = { [key: string]: any };
+export type LLSDArray = any[];
+export { LLSDBinary as LLBinary };
 
 export const DEFAULT_FOCUS_RING_STYLE = 'outline: 2px solid #005fcc; outline-offset: 2px;';
 export const FOCUS_VISIBLE_CSS_RULE = '*:focus-visible, div:focus-visible, canvas:focus-visible, [tabindex="0"]:focus-visible { outline: 2px solid #005fcc; outline-offset: 2px; }';
