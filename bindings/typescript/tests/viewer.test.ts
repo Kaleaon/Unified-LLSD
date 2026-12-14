@@ -15,6 +15,10 @@ import {
   LLSDBinary,
   LLSDSerialize,
   MeshAssetDecoder,
+  bindKeyboardHandlers,
+  applyFocusRingStyle,
+  sanitizeCSSFocusRules,
+  UIComponent,
   PBREngine,
   CanvasViewport,
 } from "../index.js";
@@ -137,6 +141,62 @@ test("LLSD Multi-Format Serialization & Auto-Detect", () => {
   // Auto Detect Binary
   const autoParsed = LLSDSerialize.parse(binaryData);
   assert.equal(autoParsed.get("balance").asInteger(), 250);
+});
+
+test("LLSD Two-Pass Direct Single-Buffer Binary Encoding", () => {
+  const uuidStr = "12345678-1234-1234-1234-123456789abc";
+  const uriStr = "https://secondlife.com/api";
+  const testDate = new LLSDDate("2026-10-14T10:00:00Z");
+
+  const complex = LLSDValue.map({
+    flag_true: LLSDValue.boolean(true),
+    flag_false: LLSDValue.boolean(false),
+    num_int: LLSDValue.integer(123456),
+    num_real: LLSDValue.real(3.1415926535),
+    uuid_val: LLSDValue.uuid(uuidStr),
+    date_val: LLSDValue.date(testDate),
+    uri_val: LLSDValue.uri(uriStr),
+    unicode_str: LLSDValue.string("Avatar 世界 😀"),
+    empty_map: LLSDValue.map({}),
+    empty_arr: LLSDValue.array([]),
+    item_list: LLSDValue.array([
+      LLSDValue.integer(1),
+      LLSDValue.string("nested"),
+      LLSDValue.boolean(true),
+    ]),
+  });
+
+  const bodySize = LLSDSerialize.calculateBinarySize(complex);
+  const binaryBytes = LLSDSerialize.toBinary(complex);
+
+  // Header length is 16 ("<?llsd/binary?>\n")
+  assert.equal(binaryBytes.length, 16 + bodySize);
+
+  // Verify roundtrip deserialization
+  const decoded = LLSDSerialize.fromBinary(binaryBytes);
+  assert.equal(decoded.get("flag_true").asBoolean(), true);
+  assert.equal(decoded.get("flag_false").asBoolean(), false);
+  assert.equal(decoded.get("num_int").asInteger(), 123456);
+  assert.ok(
+    Math.abs(decoded.get("num_real").asReal() - 3.1415926535) < 0.000001,
+  );
+  assert.equal(decoded.get("uuid_val").asUUID().toString(), uuidStr);
+  assert.ok(
+    Math.abs(
+      decoded.get("date_val").asDate().getSecondsSinceEpoch() -
+        testDate.getSecondsSinceEpoch(),
+    ) < 0.001,
+  );
+  assert.equal(decoded.get("uri_val").asURI().toString(), uriStr);
+  assert.equal(decoded.get("unicode_str").asString(), "Avatar 世界 😀");
+  assert.equal(decoded.get("empty_map").asMap.size, 0);
+  assert.equal(decoded.get("empty_arr").asArray.length, 0);
+
+  const arr = decoded.get("item_list").asArray;
+  assert.equal(arr.length, 3);
+  assert.equal(arr[0].asInteger(), 1);
+  assert.equal(arr[1].asString(), "nested");
+  assert.equal(arr[2].asBoolean(), true);
 });
 
 test("CapabilityClient binary parsing & sequence tracking", async () => {
@@ -266,6 +326,87 @@ test("MeshAssetDecoder Joint Accessibility Metadata & MeshBlock Adapter", () => 
   assert.equal(meshBlock.jointInfluences[0].ariaLabel, "Joint 2");
   assert.equal(meshBlock.jointInfluences[1].jointName, "mHead");
   assert.equal(meshBlock.jointInfluences[1].ariaLabel, "mHead");
+});
+
+test('UI Component tabindex="0" and Keyboard Activation Handlers (Enter / Space)', () => {
+  let clickCount = 0;
+  let defaultPrevented = false;
+
+  // Mock div/canvas interactive DOM element
+  const listeners: Record<string, (evt: any) => void> = {};
+  const mockControl = {
+    tagName: "DIV",
+    attributes: {} as Record<string, string>,
+    style: {} as Record<string, string>,
+    tabIndex: -1,
+    setAttribute(name: string, val: string) {
+      this.attributes[name] = val;
+    },
+    addEventListener(event: string, fn: (evt: any) => void) {
+      listeners[event] = fn;
+    },
+    removeEventListener(event: string) {
+      delete listeners[event];
+    },
+  };
+
+  const component = new UIComponent(mockControl, {
+    onClick: () => {
+      clickCount++;
+    },
+    label: "Interactive Viewer Canvas",
+    role: "button",
+  });
+
+  // Check tabindex="0" set on div / canvas element
+  assert.equal(mockControl.attributes["tabindex"], "0");
+  assert.equal(mockControl.tabIndex, 0);
+  assert.equal(mockControl.attributes["role"], "button");
+  assert.equal(
+    mockControl.attributes["aria-label"],
+    "Interactive Viewer Canvas",
+  );
+
+  // Check high contrast focus ring style applied
+  assert.equal(mockControl.style["outline"], "2px solid #005fcc");
+  assert.equal(mockControl.style["outlineOffset"], "2px");
+
+  // Simulate Enter keydown
+  listeners["keydown"]({ key: "Enter" });
+  assert.equal(clickCount, 1);
+
+  // Simulate Space keydown and verify preventDefault() called to stop page scroll
+  listeners["keydown"]({
+    key: " ",
+    preventDefault: () => {
+      defaultPrevented = true;
+    },
+  });
+  assert.equal(clickCount, 2);
+  assert.equal(defaultPrevented, true);
+
+  // Simulate Tab / Arrow keys (should NOT trigger click)
+  listeners["keydown"]({ key: "Tab" });
+  listeners["keydown"]({ key: "ArrowDown" });
+  assert.equal(clickCount, 2);
+
+  component.destroy();
+});
+
+test("CSS focus ring rules replace outline: none with high-contrast visible focus rings", () => {
+  const badCSS = `
+        .viewer-control { outline: none; border: 1px solid #ccc; }
+        canvas:focus { outline: 0 !important; }
+    `;
+
+  const sanitized = sanitizeCSSFocusRules(badCSS);
+
+  assert.ok(!sanitized.includes("outline: none"));
+  assert.ok(!sanitized.includes("outline: 0"));
+  assert.ok(
+    sanitized.includes("outline: 2px solid #005fcc; outline-offset: 2px;"),
+  );
+  assert.ok(sanitized.includes(":focus-visible"));
 });
 
 test("LLSD XML Hoisted Regex and Nested Structure Parsing", () => {
