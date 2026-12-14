@@ -6,7 +6,7 @@ pub mod serialize;
 pub mod asset_schema_adapter;
 pub mod network;
 
-pub use llsd::Llsd;
+pub use llsd::{Llsd, base64_decode, base64_encode, DECODE_TABLE};
 pub use uuid::LlUuid;
 pub use date::LlDate;
 pub use uri::LlUri;
