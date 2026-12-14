@@ -16,6 +16,7 @@ import {
     SubmeshMaterialAdapter,
     PreprocessedMeshPayloadAdapter
 } from './AssetSchemaAdapter.js';
+import { IAccessibleControlProps } from './ui/primitives/AccessibleControl.js';
 import { PBREngine } from './PBREngine.js';
 
 export interface MeshBounds {
@@ -700,7 +701,7 @@ export class MeshAssetDecoder {
     }
 
     /**
-     * Compute GPU texture transform uniform matrix / array (8-float padded for 16-byte alignment or 5-float tight).
+     * Compute GPU texture transform uniform matrix / array (8-float padded for 16-byte alignment).
      */
     public static createTextureTransform(
         scaleX: number = 1.0,
@@ -708,11 +709,10 @@ export class MeshAssetDecoder {
         rotation: number = 0.0,
         offsetX: number = 0.0,
         offsetY: number = 0.0,
-        tight: boolean = false,
         ariaLabel?: string
     ): Float32Array {
         const adapter = new TextureTransformAdapter(scaleX, scaleY, rotation, offsetX, offsetY, ariaLabel);
-        return tight ? adapter.getPackedTight() : adapter.getPacked();
+        return adapter.getPacked();
     }
 
     /**
@@ -729,9 +729,10 @@ export class MeshAssetDecoder {
         alphaMode: AlphaMode = AlphaMode.OPAQUE,
         alphaCutoff: number = 0.5,
         doubleSided: boolean = false,
-        transforms: TextureTransformAdapter[] = []
+        transforms: TextureTransformAdapter[] = [],
+        accessibilityProps?: IAccessibleControlProps
     ): GLTFMaterialAdapter {
-        return new GLTFMaterialAdapter(alphaMode, alphaCutoff, doubleSided, transforms);
+        return new GLTFMaterialAdapter(alphaMode, alphaCutoff, doubleSided, transforms, accessibilityProps);
     }
 
     /**
@@ -743,7 +744,8 @@ export class MeshAssetDecoder {
         normals: Vector3[] | Float32Array,
         texCoords: Vector2[] | Float32Array,
         jointInfluences: JointInfluence[],
-        jointNames?: Record<number, string> | string[]
+        jointNames?: Record<number, string> | string[],
+        accessibilityProps?: IAccessibleControlProps
     ): MeshBlockAdapter {
         const positionsFlat = positions instanceof Float32Array ? positions : MeshAssetDecoder.vector3ArrayToFlat(positions);
         const normalsFlat = normals instanceof Float32Array ? normals : MeshAssetDecoder.vector3ArrayToFlat(normals);
@@ -759,7 +761,8 @@ export class MeshAssetDecoder {
             jointInfluences: decoratedInfluences,
             positionsFlat,
             normalsFlat,
-            texCoordsFlat
+            texCoordsFlat,
+            ...(accessibilityProps ? { accessibilityProps } : {})
         };
     }
 }
