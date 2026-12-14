@@ -202,6 +202,36 @@ export class GLTFMaterialAdapter {
     }
 }
 
+export interface LodThresholdsAdapter {
+    highThreshold: number;
+    mediumThreshold: number;
+    lowThreshold: number;
+    lowestThreshold: number;
+}
+
+export interface SubmeshMaterialAdapter {
+    materialIndex: number;
+    indices: number[];
+    positions: number[] | (Vector3 | Vector3Like)[] | Float32Array;
+    normals: number[] | (Vector3 | Vector3Like)[] | Float32Array;
+    texCoords: number[] | (Vector2 | Vector2Like)[] | Float32Array;
+    jointInfluences?: JointInfluence[];
+    joints?: number[];
+    jointWeights?: number[];
+}
+
+export interface PreprocessedMeshPayloadAdapter {
+    format: string;
+    selectedLod: string;
+    lodThresholds: LodThresholdsAdapter;
+    submeshes: SubmeshMaterialAdapter[];
+    parts?: SubmeshMaterialAdapter[];
+    lods?: Record<string, SubmeshMaterialAdapter[]>;
+    skin?: any;
+    physics?: any;
+    metadata?: any;
+}
+
 export class MeshBlockAdapter {
     public lod: DetailLevel;
     public lodKey: string;
@@ -212,6 +242,8 @@ export class MeshBlockAdapter {
     public positionsFlat?: Float32Array;
     public normalsFlat?: Float32Array;
     public texCoordsFlat?: Float32Array;
+    public submeshMaterials?: SubmeshMaterialAdapter[];
+    public thresholds?: LodThresholdsAdapter;
     public indices?: number[];
     public positionArray?: Float32Array;
     public normalArray?: Float32Array;
@@ -234,7 +266,9 @@ export class MeshBlockAdapter {
         positionArray?: Float32Array,
         normalArray?: Float32Array,
         texCoordArray?: Float32Array,
-        indexArray?: Uint16Array | Uint32Array
+        indexArray?: Uint16Array | Uint32Array,
+        submeshMaterials?: SubmeshMaterialAdapter[],
+        thresholds?: LodThresholdsAdapter
     ) {
         this.lod = lod;
         this.lodKey = lodKey ?? AssetSchemaConstants.getLodKey(lod);
@@ -266,6 +300,12 @@ export class MeshBlockAdapter {
         }
         if (indexArray !== undefined) {
             this.indexArray = indexArray;
+        }
+        if (submeshMaterials !== undefined) {
+            this.submeshMaterials = submeshMaterials;
+        }
+        if (thresholds !== undefined) {
+            this.thresholds = thresholds;
         }
     }
 

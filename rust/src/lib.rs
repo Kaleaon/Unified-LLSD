@@ -4,6 +4,7 @@ pub mod date;
 pub mod uri;
 pub mod serialize;
 pub mod asset_schema_adapter;
+pub mod mesh;
 pub mod network;
 
 pub use llsd::{Llsd, base64_decode, base64_encode, DECODE_TABLE};

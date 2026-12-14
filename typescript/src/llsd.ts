@@ -191,7 +191,6 @@ export class LLSD {
     if (this.type === LLSDType.Array) return (this.value as LLSD[]).length;
     return 0;
   }
-
   public get(keyOrIndex: string | number): LLSD {
     if (this.type === LLSDType.Map && typeof keyOrIndex === 'string') {
       return (this.value as Map<string, LLSD>).get(keyOrIndex) || LLSD.undefined;
