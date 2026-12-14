@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:test/test.dart';
@@ -51,6 +52,42 @@ void main() {
       expect(notation, equals('i42'));
       final back = LLSDSerialize.fromNotation(notation);
       expect(back.asInt(), equals(42));
+    });
+
+    test('Binary Short String S tag parsing', () {
+      // Tag 'S' (83) + 1-byte length 5 + "hello"
+      final bytes = Uint8List.fromList([83, 5, ...utf8.encode('hello')]);
+      final parsed = LLSDSerialize.fromBinary(bytes);
+      expect(parsed.asString(), equals('hello'));
+    });
+
+    test('XML empty tag variants', () {
+      const xml =
+          '<llsd><map><key>u</key><undef/><key>s</key><string/><key>uuid</key><uuid/><key>m</key><map/><key>a</key><array/></map></llsd>';
+      final parsed = LLSDSerialize.fromXML(xml);
+
+      expect(parsed['u'].isUndefined, isTrue);
+      expect(parsed['s'].asString(), equals(''));
+      expect(parsed['uuid'].asUUID().isNull, isTrue);
+      expect(parsed['m'].length, equals(0));
+      expect(parsed['a'].length, equals(0));
+    });
+
+    test('Auto-detect parse method', () {
+      final sd = LLSD.mapVal({'test': LLSD.intVal(123)});
+
+      final xml = LLSDSerialize.toXML(sd, withDeclaration: true);
+      final parsedXml = LLSDSerialize.parseString(xml);
+      expect(parsedXml['test'].asInt(), equals(123));
+
+      final bin = LLSDSerialize.toBinary(sd);
+      final parsedBin = LLSDSerialize.parse(bin);
+      expect(parsedBin['test'].asInt(), equals(123));
+
+      final notation =
+          '${LLSDSerialize.notationHeader}${LLSDSerialize.toNotation(sd)}';
+      final parsedNotation = LLSDSerialize.parseString(notation);
+      expect(parsedNotation['test'].asInt(), equals(123));
     });
   });
 

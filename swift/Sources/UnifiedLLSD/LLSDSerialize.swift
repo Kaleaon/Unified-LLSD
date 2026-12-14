@@ -5,46 +5,158 @@ public struct LLSDSerialize {
     public static let notationHeader = "<? llsd/notation ?>\n"
     public static let xmlHeader = "<?xml version=\"1.0\" ?>\n"
 
+    public enum Format {
+        case xml
+        case binary
+        case notation
+    }
+
+    // --- Auto-Detection & General Parse ---
+    public static func parse(_ data: Data) -> LLSD {
+        guard !data.isEmpty else { return .undefined }
+        let format = detectFormat(data)
+        switch format {
+        case .binary:
+            return fromBinary(data)
+        case .notation:
+            if let str = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) {
+                return fromNotation(str)
+            }
+            return .undefined
+        case .xml:
+            if let str = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) {
+                return fromXML(str)
+            }
+            return .undefined
+        }
+    }
+
+    public static func parse(_ string: String) -> LLSD {
+        let clean = string.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.hasPrefix("<? llsd/binary ?>") || clean.hasPrefix("<?llsd/binary?>") {
+            if let data = string.data(using: .utf8) ?? string.data(using: .isoLatin1) {
+                return fromBinary(data)
+            }
+        }
+        if clean.hasPrefix("<? llsd/notation ?>") || clean.hasPrefix("<?llsd/notation?>") {
+            return fromNotation(string)
+        }
+        return fromXML(string)
+    }
+
+    public static func detectFormat(_ data: Data) -> Format {
+        if data.count >= 2 && data[0] == 0x3c && data[1] == 0x3f { // "<?"
+            let prefixStr = String(data: data.prefix(64), encoding: .isoLatin1) ?? ""
+            if prefixStr.contains("llsd/binary") { return .binary }
+            if prefixStr.contains("llsd/notation") { return .notation }
+            if prefixStr.contains("xml") { return .xml }
+        }
+        if data.count >= 1 {
+            let tag = data[0]
+            if tag == 0x3c { return .xml } // '<'
+            if tag == 0x21 || tag == 0x31 || tag == 0x30 || tag == 0x69 || tag == 0x72 ||
+               tag == 0x73 || tag == 0x53 || tag == 0x75 || tag == 0x64 || tag == 0x6c ||
+               tag == 0x62 || tag == 0x7b || tag == 0x5b {
+                return .binary
+            }
+        }
+        return .xml
+    }
+
     // --- XML ---
     public static func toXML(_ sd: LLSD, withDeclaration: Bool = false) -> String {
-        var xml = withDeclaration ? xmlHeader : ""
-        xml += "<llsd>"
-        xml += writeXmlElement(sd)
-        xml += "</llsd>"
+        var xml = ""
+        xml.reserveCapacity(256)
+        if withDeclaration {
+            xml.append(xmlHeader)
+        }
+        xml.append("<llsd>")
+        writeXmlElement(sd, into: &xml)
+        xml.append("</llsd>")
         return xml
     }
 
-    private static func writeXmlElement(_ sd: LLSD) -> String {
+    private static func writeXmlElement(_ sd: LLSD, into xml: inout String) {
         switch sd {
-        case .undefined: return "<undef/>"
-        case .boolean(let b): return "<boolean>\(b ? "true" : "false")</boolean>"
-        case .integer(let i): return "<integer>\(i)</integer>"
+        case .undefined:
+            xml.append("<undef/>")
+        case .boolean(let b):
+            xml.append("<boolean>")
+            xml.append(b ? "true" : "false")
+            xml.append("</boolean>")
+        case .integer(let i):
+            xml.append("<integer>")
+            xml.append(String(i))
+            xml.append("</integer>")
         case .real(let r):
-            if r.isNaN { return "<real>nan</real>" }
-            if r.isInfinite { return "<real>\(r > 0 ? "inf" : "-inf")</real>" }
-            return "<real>\(r)</real>"
-        case .string(let s): return s.isEmpty ? "<string/>" : "<string>\(xmlEscape(s))</string>"
-        case .uuid(let u): return u.isNull ? "<uuid/>" : "<uuid>\(u.description)</uuid>"
-        case .date(let d): return d.isNull ? "<date/>" : "<date>\(d.description)</date>"
-        case .uri(let u): return u.uriString.isEmpty ? "<uri/>" : "<uri>\(xmlEscape(u.description))</uri>"
-        case .binary(let b): return b.isEmpty ? "<binary/>" : "<binary encoding=\"base64\">\(b.base64EncodedString())</binary>"
+            xml.append("<real>")
+            if r.isNaN {
+                xml.append("nan")
+            } else if r.isInfinite {
+                xml.append(r > 0 ? "inf" : "-inf")
+            } else {
+                xml.append(String(r))
+            }
+            xml.append("</real>")
+        case .string(let s):
+            if s.isEmpty {
+                xml.append("<string/>")
+            } else {
+                xml.append("<string>")
+                xml.append(xmlEscape(s))
+                xml.append("</string>")
+            }
+        case .uuid(let u):
+            if u.isNull {
+                xml.append("<uuid/>")
+            } else {
+                xml.append("<uuid>")
+                xml.append(u.description)
+                xml.append("</uuid>")
+            }
+        case .date(let d):
+            xml.append("<date>")
+            xml.append(d.description)
+            xml.append("</date>")
+        case .uri(let u):
+            if u.uriString.isEmpty {
+                xml.append("<uri/>")
+            } else {
+                xml.append("<uri>")
+                xml.append(xmlEscape(u.uriString))
+                xml.append("</uri>")
+            }
+        case .binary(let b):
+            if b.isEmpty {
+                xml.append("<binary/>")
+            } else {
+                xml.append("<binary encoding=\"base64\">")
+                xml.append(b.base64EncodedString())
+                xml.append("</binary>")
+            }
         case .map(let m):
-            if m.isEmpty { return "<map/>" }
-            var res = "<map>"
+            if m.isEmpty {
+                xml.append("<map/>")
+                return
+            }
+            xml.append("<map>")
             for (k, v) in m {
-                res += "<key>\(xmlEscape(k))</key>"
-                res += writeXmlElement(v)
+                xml.append("<key>")
+                xml.append(xmlEscape(k))
+                xml.append("</key>")
+                writeXmlElement(v, into: &xml)
             }
-            res += "</map>"
-            return res
+            xml.append("</map>")
         case .array(let a):
-            if a.isEmpty { return "<array/>" }
-            var res = "<array>"
-            for v in a {
-                res += writeXmlElement(v)
+            if a.isEmpty {
+                xml.append("<array/>")
+                return
             }
-            res += "</array>"
-            return res
+            xml.append("<array>")
+            for v in a {
+                writeXmlElement(v, into: &xml)
+            }
+            xml.append("</array>")
         }
     }
 
@@ -251,6 +363,14 @@ public struct LLSDSerialize {
             let strData = data.subdata(in: pos..<pos+len32)
             let str = String(data: strData, encoding: .utf8) ?? ""
             return ReadResult(value: .string(str), offset: pos + len32)
+        case 83: // 'S' (Short string)
+            guard pos + 1 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+            let len8 = Int(data[pos])
+            pos += 1
+            guard pos + len8 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+            let strData = data.subdata(in: pos..<pos+len8)
+            let str = String(data: strData, encoding: .utf8) ?? ""
+            return ReadResult(value: .string(str), offset: pos + len8)
         case 117: // 'u'
             guard pos + 16 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
             let bytes = Array(data.subdata(in: pos..<pos+16))
@@ -285,13 +405,24 @@ public struct LLSDSerialize {
                 guard pos < data.count else { break }
                 let kTag = data[pos]
                 pos += 1
-                guard kTag == 107 else { return ReadResult(value: .undefined, offset: data.count) } // 'k'
-                guard pos + 4 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
-                let kLen = Int(loadInt32BE(data, at: pos))
-                pos += 4
-                guard kLen >= 0 && pos + kLen <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
-                let keyStr = String(data: data.subdata(in: pos..<pos+kLen), encoding: .utf8) ?? ""
-                pos += kLen
+                let keyStr: String
+                if kTag == 107 || kTag == 115 { // 'k' or 's'
+                    guard pos + 4 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+                    let kLen = Int(loadInt32BE(data, at: pos))
+                    pos += 4
+                    guard kLen >= 0 && pos + kLen <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+                    keyStr = String(data: data.subdata(in: pos..<pos+kLen), encoding: .utf8) ?? ""
+                    pos += kLen
+                } else if kTag == 83 { // 'S'
+                    guard pos + 1 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+                    let kLen = Int(data[pos])
+                    pos += 1
+                    guard pos + kLen <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+                    keyStr = String(data: data.subdata(in: pos..<pos+kLen), encoding: .utf8) ?? ""
+                    pos += kLen
+                } else {
+                    return ReadResult(value: .undefined, offset: data.count)
+                }
 
                 let valRes = readBinaryValue(data, offset: pos)
                 map[keyStr] = valRes.value

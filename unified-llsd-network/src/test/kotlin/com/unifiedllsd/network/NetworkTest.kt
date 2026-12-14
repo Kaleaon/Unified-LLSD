@@ -9,8 +9,16 @@ import org.junit.jupiter.api.Test
 class NetworkTest {
 
     @Test
+    fun testPacketFlagsBitmaskAlignment() {
+        assertEquals(0x80.toByte(), PacketFlags.ZERO_CODED)
+        assertEquals(0x40.toByte(), PacketFlags.RELIABLE)
+        assertEquals(0x20.toByte(), PacketFlags.RESENT)
+        assertEquals(0x10.toByte(), PacketFlags.ACKS)
+    }
+
+    @Test
     fun testCircuitSequenceAndAckTracking() {
-        val circuit = Circuit(circuitCode = 123456L)
+        val circuit = CircuitManager(circuitCode = 123456L)
         assertEquals(123456L, circuit.circuitCode)
 
         val seq1 = circuit.getNextSequenceNumber()
@@ -28,11 +36,12 @@ class NetworkTest {
 
         // Retrieve pending ACKs
         val acks = circuit.getPendingAcks()
-        assertTrue(acks.contains(100L))
+        assertEquals(listOf(100L, 100L), acks)
 
         // Outgoing packet tracking and ACK processing
         val packetData = byteArrayOf(0x01, 0x02, 0x03)
         circuit.trackOutgoingPacket(sequenceNumber = 10L, packetData = packetData)
+        assertTrue(circuit.getPacketsToResend(java.time.Duration.ofSeconds(10)).isEmpty())
 
         // Process ACK for sequence 10
         circuit.processAcks(listOf(10L))

@@ -6,5 +6,7 @@ export * from './llsd_serialize.js';
 export * from './xml_codec.js';
 export * from './binary_codec.js';
 export * from './notation_codec.js';
+export * from './packet_codec.js';
+export * from './circuit_manager.js';
 export * from './capability_client.js';
 export * from './event_queue_client.js';

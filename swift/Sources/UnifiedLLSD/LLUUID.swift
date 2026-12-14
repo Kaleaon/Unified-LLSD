@@ -62,6 +62,21 @@ public struct LLUUID: Equatable, Hashable, CustomStringConvertible, Codable {
         self.bytes = result
     }
 
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let str = try container.decode(String.self)
+        if let uuid = LLUUID(string: str) {
+            self = uuid
+        } else {
+            self = LLUUID.null
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(description)
+    }
+
     public var isNull: Bool {
         return bytes.allSatisfy { $0 == 0 }
     }

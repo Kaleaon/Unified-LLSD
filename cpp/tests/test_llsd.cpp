@@ -6,6 +6,7 @@
 #include <thread>
 #include "llsd/llsd.h"
 #include "llsd/llsdserialize.h"
+#include "llsd/network.h"
 #include "../../bindings/cpp/AssetSchemaAdapter.h"
 
 int main() {
@@ -165,6 +166,22 @@ int main() {
     std::vector<uint8_t> hexExpectedOdd = {'A', 'B', 0x04};
     assert(hexSdOdd.asBinary() == hexExpectedOdd);
 
+    // Notation whitespace-padded & mixed-case base16 data
+    std::string whitespaceBase16 = "b16\" 48 65 \n 6C 6c 6F \"";
+    llsd::LLSD parsedWsHex = llsd::LLSDSerialize::fromNotation(whitespaceBase16);
+    assert(parsedWsHex.isBinary());
+    auto binWsVec = parsedWsHex.asBinary();
+    std::string binWsStr(binWsVec.begin(), binWsVec.end());
+    assert(binWsStr == "Hello");
+
+    // Notation odd-length base16 payload
+    std::string oddBase16 = "b16\"48656c6c6fF\"";
+    llsd::LLSD parsedOddHex = llsd::LLSDSerialize::fromNotation(oddBase16);
+    assert(parsedOddHex.isBinary());
+    auto binOddVec = parsedOddHex.asBinary();
+    assert(binOddVec.size() == 6);
+    assert(binOddVec[5] == 0x0f);
+
     // Test 10: LLUUID Positional Parsing
     std::string canonicalStr = "550e8400-e29b-41d4-a716-446655440000";
     llsd::LLUUID u1(canonicalStr);
@@ -196,6 +213,31 @@ int main() {
     assert(llsd::LLUUID("550e8400e29b-41d4-a716-446655440000").isNull()); // misplaced hyphen
     assert(llsd::LLUUID("550e8400-e29g-41d4-a716-446655440000").isNull()); // non-hex char
     assert(llsd::LLUUID("{550e8400-e29b-41d4-a716-446655440000!").isNull()); // bad brace
+
+    // Test 11: Network Transport & Bitmasks
+    assert(llsd::PacketFlags::ZERO_CODED == 0x80);
+    assert(llsd::PacketFlags::RELIABLE == 0x40);
+    assert(llsd::PacketFlags::RESENT == 0x20);
+    assert(llsd::PacketFlags::ACKS == 0x10);
+
+    std::vector<uint8_t> raw = {0x80, 0x00, 0x00, 0x00, 0x01, 0x00, 0x42, 0x00, 0x03, 0x05, 0x06};
+    size_t header_len = 0;
+    llsd::PacketHeader header = llsd::PacketCodec::decode_header(raw, header_len);
+    assert(header.is_zero_coded());
+    assert(!header.is_reliable());
+    assert(header.sequence_number == 1);
+    assert(header.message_id == 0x42);
+    assert(header_len == 7);
+
+    std::vector<uint8_t> uncompressed = llsd::PacketCodec::zero_decode(raw, header_len);
+    std::vector<uint8_t> expected_uncompressed = {0x80, 0x00, 0x00, 0x00, 0x01, 0x00, 0x42, 0x00, 0x00, 0x00, 0x05, 0x06};
+    assert(uncompressed == expected_uncompressed);
+
+    llsd::CircuitManager cm(12345);
+    assert(cm.get_next_sequence_number() == 1);
+    assert(cm.get_next_sequence_number() == 2);
+    assert(cm.process_inbound_packet(100, true));
+    assert(!cm.process_inbound_packet(100, true));
 
     std::cout << "All C++ LLSD Conformance Tests Passed!" << std::endl;
     return 0;
