@@ -11,6 +11,8 @@ export * from './AssetSchemaAdapter.js';
 export * from './MeshAssetDecoder.js';
 export * from './PBREngine.js';
 export * from './CanvasViewport.js';
+export * from './packet_codec.js';
+export * from './circuit_manager.js';
 export * from './capability_client.js';
 export * from './event_queue_client.js';
 export * from './ui/tokens/colorTokens.js';
