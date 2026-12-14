@@ -11,6 +11,103 @@ export class LLSDSerialize {
   public static readonly notationHeader = NotationCodec.notationHeader;
   public static readonly xmlHeader = XmlCodec.xmlHeader;
 
+  public static readonly BINARY_HEADER = '<?llsd/binary?>';
+  public static readonly NOTATION_HEADER = '<?llsd/notation?>';
+  public static readonly XML_HEADER = '<?xml';
+
+  public static readonly LLSD_WRAPPER_REGEX = /<llsd>([\s\S]*?)<\/llsd>/i;
+  public static readonly LLSD_TAG_REGEX = /<([a-zA-Z0-9]+)(?:\s+encoding="([^"]+)")?>|<\/([a-zA-Z0-9]+)>|<(undef)\/>/gi;
+
+  // --- JSON ---
+  public static toJSON(sd: LLSD | any): string {
+    const llsd = sd instanceof LLSD ? sd : new LLSD(sd);
+    return JSON.stringify(LLSDSerialize.toJSONValue(llsd), null, 2);
+  }
+
+  public static toJSONValue(val: LLSD): any {
+    switch (val.type) {
+      case LLSDType.Undefined: return null;
+      case LLSDType.Boolean: return val.asBoolean();
+      case LLSDType.Integer: return val.asInteger();
+      case LLSDType.Real: return val.asReal();
+      case LLSDType.String: return val.asString();
+      case LLSDType.UUID: return val.asUUID().toString();
+      case LLSDType.Date: return val.asDate().toISOString();
+      case LLSDType.URI: return val.asURI().toString();
+      case LLSDType.Binary: return Buffer.from(val.asBinary()).toString('base64');
+      case LLSDType.Map: {
+        const res: Record<string, any> = {};
+        val.asMap().forEach((v, k) => {
+          res[k] = LLSDSerialize.toJSONValue(v);
+        });
+        return res;
+      }
+      case LLSDType.Array:
+        return val.asArray().map(item => LLSDSerialize.toJSONValue(item));
+      default:
+        return null;
+    }
+  }
+
+  public static fromJSON(jsonStr: string): LLSD {
+    const obj = JSON.parse(jsonStr);
+    return LLSDSerialize.fromJSObject(obj);
+  }
+
+  public static toJSObject(val: LLSD): any {
+    switch (val.type) {
+      case LLSDType.Undefined: return null;
+      case LLSDType.Boolean: return val.asBoolean();
+      case LLSDType.Integer: return val.asInteger();
+      case LLSDType.Real: return val.asReal();
+      case LLSDType.String: return val.asString();
+      case LLSDType.UUID: return val.asUUID().toString();
+      case LLSDType.Date: return val.asDate().date;
+      case LLSDType.URI: return val.asURI().toString();
+      case LLSDType.Binary: return val.asBinary();
+      case LLSDType.Map: {
+        const res: Record<string, any> = {};
+        val.asMap().forEach((v, k) => {
+          res[k] = LLSDSerialize.toJSObject(v);
+        });
+        return res;
+      }
+      case LLSDType.Array:
+        return val.asArray().map(item => LLSDSerialize.toJSObject(item));
+      default:
+        return null;
+    }
+  }
+
+  public static fromJSObject(obj: any): LLSD {
+    if (obj === null || obj === undefined) return LLSD.undefined;
+    if (obj instanceof LLSD) return obj;
+    if (typeof obj === 'object' && typeof obj.toLLSD === 'function') return obj.toLLSD();
+    if (typeof obj === 'boolean') return LLSD.boolean(obj);
+    if (typeof obj === 'bigint') return LLSD.integer(obj);
+    if (typeof obj === 'number') {
+      return Number.isInteger(obj) ? LLSD.integer(obj) : LLSD.real(obj);
+    }
+    if (obj instanceof Date) return LLSD.date(new LLDate(obj));
+    if (obj instanceof Uint8Array) return LLSD.binary(obj);
+    if (typeof obj === 'string') {
+      if (LLUUID.validate(obj)) return LLSD.uuid(obj);
+      if (obj.startsWith('http://') || obj.startsWith('https://')) return LLSD.uri(new LLURI(obj));
+      return LLSD.string(obj);
+    }
+    if (Array.isArray(obj)) {
+      return LLSD.array(obj.map(item => LLSDSerialize.fromJSObject(item)));
+    }
+    if (typeof obj === 'object') {
+      const mapObj: Record<string, LLSD> = {};
+      for (const [k, v] of Object.entries(obj)) {
+        mapObj[k] = LLSDSerialize.fromJSObject(v);
+      }
+      return LLSD.map(mapObj);
+    }
+    return LLSD.undefined;
+  }
+
   // --- XML ---
   public static toXML(sd: LLSD | any, withDeclaration = false): string {
     const llsd = sd instanceof LLSD ? sd : new LLSD(sd);
@@ -46,91 +143,6 @@ export class LLSDSerialize {
     return NotationCodec.fromNotation(text);
   }
 
-  // --- JSON ---
-  public static toJSON(sd: LLSD | any): string {
-    const llsd = sd instanceof LLSD ? sd : new LLSD(sd);
-    return JSON.stringify(LLSDSerialize.toJSONValue(llsd), null, 2);
-  }
-
-  public static toJSONValue(val: LLSD): any {
-    switch (val.type) {
-      case LLSDType.Undefined: return null;
-      case LLSDType.Boolean: return val.asBoolean();
-      case LLSDType.Integer: return val.asInteger();
-      case LLSDType.Real: return val.asReal();
-      case LLSDType.String: return val.asString();
-      case LLSDType.UUID: return val.asUUID().toString();
-      case LLSDType.Date: return val.asDate().toISOString();
-      case LLSDType.URI: return val.asURI().toString();
-      case LLSDType.Binary: return Buffer.from(val.asBinary()).toString('base64');
-      case LLSDType.Map: {
-        const res: Record<string, any> = {};
-        val.asMap().forEach((v, k) => {
-          res[k] = LLSDSerialize.toJSONValue(v);
-        });
-        return res;
-      }
-      case LLSDType.Array:
-        return val.asArray().map(item => LLSDSerialize.toJSONValue(item));
-    }
-  }
-
-  public static fromJSON(jsonStr: string): LLSD {
-    const obj = JSON.parse(jsonStr);
-    return LLSDSerialize.fromJSObject(obj);
-  }
-
-  public static toJSObject(val: LLSD): any {
-    switch (val.type) {
-      case LLSDType.Undefined: return null;
-      case LLSDType.Boolean: return val.asBoolean();
-      case LLSDType.Integer: return val.asInteger();
-      case LLSDType.Real: return val.asReal();
-      case LLSDType.String: return val.asString();
-      case LLSDType.UUID: return val.asUUID().toString();
-      case LLSDType.Date: return val.asDate().date;
-      case LLSDType.URI: return val.asURI().toString();
-      case LLSDType.Binary: return val.asBinary();
-      case LLSDType.Map: {
-        const res: Record<string, any> = {};
-        val.asMap().forEach((v, k) => {
-          res[k] = LLSDSerialize.toJSObject(v);
-        });
-        return res;
-      }
-      case LLSDType.Array:
-        return val.asArray().map(item => LLSDSerialize.toJSObject(item));
-    }
-  }
-
-  public static fromJSObject(obj: any): LLSD {
-    if (obj === null || obj === undefined) return LLSD.undefined;
-    if (obj instanceof LLSD) return obj;
-    if (typeof obj === 'boolean') return new LLSD(obj, LLSDType.Boolean);
-    if (typeof obj === 'bigint') return new LLSD(obj, LLSDType.Integer);
-    if (typeof obj === 'number') {
-      return Number.isInteger(obj) ? new LLSD(obj, LLSDType.Integer) : new LLSD(obj, LLSDType.Real);
-    }
-    if (obj instanceof Date) return new LLSD(new LLDate(obj), LLSDType.Date);
-    if (obj instanceof Uint8Array) return new LLSD(obj, LLSDType.Binary);
-    if (typeof obj === 'string') {
-      if (LLUUID.validate(obj)) return new LLSD(new LLUUID(obj), LLSDType.UUID);
-      if (obj.startsWith('http://') || obj.startsWith('https://')) return new LLSD(new LLURI(obj), LLSDType.URI);
-      return new LLSD(obj, LLSDType.String);
-    }
-    if (Array.isArray(obj)) {
-      return new LLSD(obj.map(item => LLSDSerialize.fromJSObject(item)), LLSDType.Array);
-    }
-    if (typeof obj === 'object') {
-      const m = new Map<string, LLSD>();
-      for (const [k, v] of Object.entries(obj)) {
-        m.set(k, LLSDSerialize.fromJSObject(v));
-      }
-      return new LLSD(m, LLSDType.Map);
-    }
-    return LLSD.undefined;
-  }
-
   // --- Auto-detect Parse ---
   public static parse(data: Uint8Array | string): LLSD {
     if (data instanceof Uint8Array) {
@@ -163,7 +175,7 @@ export class LLSDSerialize {
       }
       if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
         try {
-          return LLSDSerialize.fromJSON(trimmed);
+          return this.fromJSON(trimmed);
         } catch {
           return NotationCodec.fromNotation(data);
         }

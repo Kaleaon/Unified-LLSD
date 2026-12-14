@@ -1,6 +1,7 @@
 import { LLUUID } from './lluuid.js';
 import { LLDate } from './lldate.js';
 import { LLURI } from './lluri.js';
+import { LLSDBinary } from './llbinary.js';
 
 export enum LLSDType {
   Undefined = 'undefined',
@@ -14,23 +15,16 @@ export enum LLSDType {
   Binary = 'binary',
   Map = 'map',
   Array = 'array',
-}
 
-export class LLSDBinary {
-  public readonly bytes: Uint8Array;
-
-  constructor(data: Uint8Array | number[]) {
-    this.bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
-  }
-
-  public toBase64(): string {
-    return Buffer.from(this.bytes).toString('base64');
-  }
-
-  public static fromBase64(b64: string): LLSDBinary {
-    const buf = Buffer.from(b64, 'base64');
-    return new LLSDBinary(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
-  }
+  UNDEFINED = 'undefined',
+  BOOLEAN = 'boolean',
+  INTEGER = 'integer',
+  REAL = 'real',
+  STRING = 'string',
+  DATE = 'date',
+  BINARY = 'binary',
+  MAP = 'map',
+  ARRAY = 'array',
 }
 
 export class LLSDException extends Error {
@@ -55,6 +49,10 @@ export class LLSD {
     } else if (val instanceof LLSD) {
       this.type = val.type;
       this.value = val.value;
+    } else if (typeof val === 'object' && typeof val.toLLSD === 'function') {
+      const unwrapped: LLSD = val.toLLSD();
+      this.type = unwrapped.type;
+      this.value = unwrapped.value;
     } else if (typeof val === 'boolean') {
       this.type = LLSDType.Boolean;
       this.value = val;
@@ -108,6 +106,67 @@ export class LLSD {
     }
   }
 
+  public static fromJSObject(obj: any): LLSD {
+    if (obj === null || obj === undefined) return LLSD.undefined;
+    if (obj instanceof LLSD) return obj;
+    if (typeof obj === 'object' && typeof obj.toLLSD === 'function') return obj.toLLSD();
+    return new LLSD(obj);
+  }
+
+  public static boolean(val: boolean): LLSD {
+    return new LLSD(Boolean(val), LLSDType.Boolean);
+  }
+
+  public static integer(val: number | bigint): LLSD {
+    return new LLSD(typeof val === 'bigint' ? val : Math.floor(val), LLSDType.Integer);
+  }
+
+  public static real(val: number): LLSD {
+    return new LLSD(Number(val), LLSDType.Real);
+  }
+
+  public static string(val: string): LLSD {
+    return new LLSD(String(val), LLSDType.String);
+  }
+
+  public static uuid(val: LLUUID | string): LLSD {
+    const uuidObj = typeof val === 'string' ? new LLUUID(val) : val;
+    return new LLSD(uuidObj, LLSDType.UUID);
+  }
+
+  public static date(val: LLDate | Date | string | number): LLSD {
+    const dateObj = val instanceof LLDate ? val : new LLDate(val);
+    return new LLSD(dateObj, LLSDType.Date);
+  }
+
+  public static uri(val: LLURI | string): LLSD {
+    const uriObj = typeof val === 'string' ? new LLURI(val) : val;
+    return new LLSD(uriObj, LLSDType.URI);
+  }
+
+  public static binary(val: LLSDBinary | Uint8Array | number[]): LLSD {
+    const binObj = val instanceof LLSDBinary ? val.bytes : (val instanceof Uint8Array ? val : new Uint8Array(val));
+    return new LLSD(binObj, LLSDType.Binary);
+  }
+
+  public static map(entries?: Record<string, LLSD> | Map<string, LLSD>): LLSD {
+    const mapObj = new Map<string, LLSD>();
+    if (entries) {
+      if (entries instanceof Map) {
+        entries.forEach((v, k) => mapObj.set(k, v instanceof LLSD ? v : new LLSD(v)));
+      } else {
+        for (const [k, v] of Object.entries(entries)) {
+          mapObj.set(k, v instanceof LLSD ? v : new LLSD(v));
+        }
+      }
+    }
+    return new LLSD(mapObj, LLSDType.Map);
+  }
+
+  public static array(items?: LLSD[]): LLSD {
+    return new LLSD(items ? [...items] : [], LLSDType.Array);
+  }
+
   public get isUndefined(): boolean { return this.type === LLSDType.Undefined; }
   public get isDefined(): boolean { return !this.isUndefined; }
 
@@ -150,6 +209,7 @@ export class LLSD {
     if (this.type === LLSDType.UUID) return this.value.toString();
     if (this.type === LLSDType.Date) return this.value.toISOString();
     if (this.type === LLSDType.URI) return this.value.asString();
+    if (this.type === LLSDType.Binary) return Buffer.from(this.value as Uint8Array).toString('base64');
     return '';
   }
 
@@ -161,7 +221,9 @@ export class LLSD {
 
   public asDate(): LLDate {
     if (this.type === LLSDType.Date) return this.value;
-    if (this.type === LLSDType.String) return new LLDate(this.value);
+    if (this.type === LLSDType.String || this.type === LLSDType.Real || this.type === LLSDType.Integer) {
+      return new LLDate(typeof this.value === 'bigint' ? Number(this.value) : this.value);
+    }
     return LLDate.nullDate;
   }
 
@@ -173,6 +235,7 @@ export class LLSD {
 
   public asBinary(): Uint8Array {
     if (this.type === LLSDType.Binary) return this.value;
+    if (this.type === LLSDType.String) return LLSDBinary.fromBase64(this.value).bytes;
     return new Uint8Array(0);
   }
 
@@ -200,6 +263,10 @@ export class LLSD {
       if (keyOrIndex >= 0 && keyOrIndex < arr.length) return arr[keyOrIndex];
     }
     return LLSD.undefined;
+  }
+
+  public getAt(index: number): LLSD {
+    return this.get(index);
   }
 
   public set(keyOrIndex: string | number, val: LLSD): void {
@@ -240,26 +307,13 @@ export class LLSD {
       }
       case LLSDType.Array:
         return this.asArray().map(item => item.getContent());
+      default:
+        return null;
     }
   }
 }
 
-export const LLSDValue = {
-  undefined: (): LLSD => LLSD.undefined,
-  boolean: (val: boolean): LLSD => new LLSD(Boolean(val), LLSDType.Boolean),
-  integer: (val: number | bigint): LLSD => new LLSD(typeof val === 'bigint' ? val : Math.floor(val), LLSDType.Integer),
-  real: (val: number): LLSD => new LLSD(Number(val), LLSDType.Real),
-  string: (val: string): LLSD => new LLSD(String(val), LLSDType.String),
-  uuid: (val?: LLUUID | string): LLSD => new LLSD(val instanceof LLUUID ? val : new LLUUID(val), LLSDType.UUID),
-  date: (val?: LLDate | Date | string | number): LLSD => new LLSD(val instanceof LLDate ? val : new LLDate(val), LLSDType.Date),
-  uri: (val?: LLURI | string): LLSD => new LLSD(val instanceof LLURI ? val : new LLURI(val), LLSDType.URI),
-  binary: (val: Uint8Array | LLSDBinary): LLSD => new LLSD(val instanceof LLSDBinary ? val.bytes : val, LLSDType.Binary),
-  map: (val?: Record<string, LLSD> | Map<string, LLSD>): LLSD => new LLSD(val ?? new Map<string, LLSD>(), LLSDType.Map),
-  array: (val?: LLSD[]): LLSD => new LLSD(val ?? [], LLSDType.Array),
-  fromJSObject: (obj: any): LLSD => new LLSD(obj),
-};
-
-export type LLSDValue = LLSD;
+export { LLSD as LLSDValue };
 export type LLSDMap = { [key: string]: any };
 export type LLSDArray = any[];
 export { LLSDBinary as LLBinary };
