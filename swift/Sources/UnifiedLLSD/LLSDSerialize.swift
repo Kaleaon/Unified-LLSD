@@ -5,6 +5,64 @@ public struct LLSDSerialize {
     public static let notationHeader = "<? llsd/notation ?>\n"
     public static let xmlHeader = "<?xml version=\"1.0\" ?>\n"
 
+    public enum Format {
+        case xml
+        case binary
+        case notation
+    }
+
+    // --- Auto-Detection & General Parse ---
+    public static func parse(_ data: Data) -> LLSD {
+        guard !data.isEmpty else { return .undefined }
+        let format = detectFormat(data)
+        switch format {
+        case .binary:
+            return fromBinary(data)
+        case .notation:
+            if let str = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) {
+                return fromNotation(str)
+            }
+            return .undefined
+        case .xml:
+            if let str = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) {
+                return fromXML(str)
+            }
+            return .undefined
+        }
+    }
+
+    public static func parse(_ string: String) -> LLSD {
+        let clean = string.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.hasPrefix("<? llsd/binary ?>") || clean.hasPrefix("<?llsd/binary?>") {
+            if let data = string.data(using: .utf8) ?? string.data(using: .isoLatin1) {
+                return fromBinary(data)
+            }
+        }
+        if clean.hasPrefix("<? llsd/notation ?>") || clean.hasPrefix("<?llsd/notation?>") {
+            return fromNotation(string)
+        }
+        return fromXML(string)
+    }
+
+    public static func detectFormat(_ data: Data) -> Format {
+        if data.count >= 2 && data[0] == 0x3c && data[1] == 0x3f { // "<?"
+            let prefixStr = String(data: data.prefix(64), encoding: .isoLatin1) ?? ""
+            if prefixStr.contains("llsd/binary") { return .binary }
+            if prefixStr.contains("llsd/notation") { return .notation }
+            if prefixStr.contains("xml") { return .xml }
+        }
+        if data.count >= 1 {
+            let tag = data[0]
+            if tag == 0x3c { return .xml } // '<'
+            if tag == 0x21 || tag == 0x31 || tag == 0x30 || tag == 0x69 || tag == 0x72 ||
+               tag == 0x73 || tag == 0x53 || tag == 0x75 || tag == 0x64 || tag == 0x6c ||
+               tag == 0x62 || tag == 0x7b || tag == 0x5b {
+                return .binary
+            }
+        }
+        return .xml
+    }
+
     // --- XML ---
     public static func toXML(_ sd: LLSD, withDeclaration: Bool = false) -> String {
         var xml = withDeclaration ? xmlHeader : ""
@@ -51,10 +109,13 @@ public struct LLSDSerialize {
                 .replacingOccurrences(of: "<", with: "&lt;")
                 .replacingOccurrences(of: ">", with: "&gt;")
                 .replacingOccurrences(of: "\"", with: "&quot;")
+                .replacingOccurrences(of: "'", with: "&apos;")
     }
 
     private static func xmlUnescape(_ s: String) -> String {
         return s.replacingOccurrences(of: "&quot;", with: "\"")
+                .replacingOccurrences(of: "&apos;", with: "'")
+                .replacingOccurrences(of: "&#39;", with: "'")
                 .replacingOccurrences(of: "&gt;", with: ">")
                 .replacingOccurrences(of: "&lt;", with: "<")
                 .replacingOccurrences(of: "&amp;", with: "&")
@@ -111,17 +172,22 @@ public struct LLSDSerialize {
             }
         }
 
+        if clean.hasPrefix("<date/>") || clean.hasPrefix("<date />") { return .date(LLDate.null) }
         if let match = regexMatch(clean, pattern: "^<date\\s*>(.*?)</date>") {
             if let d = LLDate(isoString: match.trimmingCharacters(in: .whitespacesAndNewlines)) {
                 return .date(d)
             }
         }
 
+        if clean.hasPrefix("<uri/>") || clean.hasPrefix("<uri />") { return .uri(LLURI(uriString: "")) }
         if let match = regexMatch(clean, pattern: "^<uri\\s*>(.*?)</uri>") {
             return .uri(LLURI(uriString: xmlUnescape(match.trimmingCharacters(in: .whitespacesAndNewlines))))
         }
 
-        if clean.hasPrefix("<binary/>") || clean.hasPrefix("<binary />") { return .binary(Data()) }
+        if clean.hasPrefix("<binary/>") || clean.hasPrefix("<binary />") ||
+           clean.hasPrefix("<binary encoding=\"base64\"/>") || clean.hasPrefix("<binary encoding=\"base64\" />") {
+            return .binary(Data())
+        }
         if let (encoding, content) = parseBinaryXml(clean) {
             if encoding == "base16" {
                 var bytes = [UInt8]()
@@ -141,8 +207,8 @@ public struct LLSDSerialize {
             }
         }
 
-        if clean.hasPrefix("<map>") || clean.hasPrefix("<map/>") {
-            if clean.hasPrefix("<map/>") { return .map([:]) }
+        if clean.hasPrefix("<map>") || clean.hasPrefix("<map/>") || clean.hasPrefix("<map />") {
+            if clean.hasPrefix("<map/>") || clean.hasPrefix("<map />") { return .map([:]) }
             var map = [String: LLSD]()
             if let range = clean.range(of: "</map>", options: .backwards) {
                 var inner = String(clean[clean.index(clean.startIndex, offsetBy: 5)..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -388,6 +454,14 @@ public struct LLSDSerialize {
             let strData = data.subdata(in: pos..<pos+len32)
             let str = String(data: strData, encoding: .utf8) ?? ""
             return ReadResult(value: .string(str), offset: pos + len32)
+        case 83: // 'S' (Short string)
+            guard pos + 1 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+            let len8 = Int(data[pos])
+            pos += 1
+            guard pos + len8 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+            let strData = data.subdata(in: pos..<pos+len8)
+            let str = String(data: strData, encoding: .utf8) ?? ""
+            return ReadResult(value: .string(str), offset: pos + len8)
         case 117: // 'u'
             guard pos + 16 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
             let bytes = Array(data.subdata(in: pos..<pos+16))
@@ -422,13 +496,24 @@ public struct LLSDSerialize {
                 guard pos < data.count else { break }
                 let kTag = data[pos]
                 pos += 1
-                guard kTag == 107 else { return ReadResult(value: .undefined, offset: data.count) } // 'k'
-                guard pos + 4 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
-                let kLen = Int(loadInt32BE(data, at: pos))
-                pos += 4
-                guard kLen >= 0 && pos + kLen <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
-                let keyStr = String(data: data.subdata(in: pos..<pos+kLen), encoding: .utf8) ?? ""
-                pos += kLen
+                let keyStr: String
+                if kTag == 107 || kTag == 115 { // 'k' or 's'
+                    guard pos + 4 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+                    let kLen = Int(loadInt32BE(data, at: pos))
+                    pos += 4
+                    guard kLen >= 0 && pos + kLen <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+                    keyStr = String(data: data.subdata(in: pos..<pos+kLen), encoding: .utf8) ?? ""
+                    pos += kLen
+                } else if kTag == 83 { // 'S'
+                    guard pos + 1 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+                    let kLen = Int(data[pos])
+                    pos += 1
+                    guard pos + kLen <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+                    keyStr = String(data: data.subdata(in: pos..<pos+kLen), encoding: .utf8) ?? ""
+                    pos += kLen
+                } else {
+                    return ReadResult(value: .undefined, offset: data.count)
+                }
 
                 let valRes = readBinaryValue(data, offset: pos)
                 map[keyStr] = valRes.value

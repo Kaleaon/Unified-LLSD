@@ -234,6 +234,65 @@ final class LLSDTests: XCTestCase {
         }
     }
 
+    func testBinaryShortStringTag() {
+        // Tag 'S' (83) + 1-byte length 5 + "hello"
+        var bytes: [UInt8] = [83, 5]
+        bytes.append(contentsOf: Array("hello".utf8))
+        let parsed = LLSDSerialize.fromBinary(Data(bytes))
+        XCTAssertEqual(parsed.asString(), "hello")
+    }
+
+    func testXMLEmptyTagVariants() {
+        let xml = "<llsd><map><key>u</key><undef/><key>s</key><string/><key>uuid</key><uuid/><key>m</key><map/><key>a</key><array/></map></llsd>"
+        let parsed = LLSDSerialize.fromXML(xml)
+
+        XCTAssertTrue(parsed["u"].isUndefined)
+        XCTAssertEqual(parsed["s"].asString(), "")
+        XCTAssertTrue(parsed["uuid"].asUUID().isNull)
+        if case .map(let m) = parsed["m"] { XCTAssertTrue(m.isEmpty) } else { XCTFail("Expected empty map") }
+        if case .array(let a) = parsed["a"] { XCTAssertTrue(a.isEmpty) } else { XCTFail("Expected empty array") }
+    }
+
+    func testAutoDetectParseMethod() {
+        let sd = LLSD.map(["test": .integer(123)])
+
+        let xml = LLSDSerialize.toXML(sd, withDeclaration: true)
+        let parsedXml = LLSDSerialize.parse(xml)
+        XCTAssertEqual(parsedXml["test"].asInt64(), 123)
+
+        var binData = Data(LLSDSerialize.binaryHeader.utf8)
+        binData.append(LLSDSerialize.toBinary(sd))
+        let parsedBin = LLSDSerialize.parse(binData)
+        XCTAssertEqual(parsedBin["test"].asInt64(), 123)
+
+        let notation = LLSDSerialize.notationHeader + LLSDSerialize.toNotation(sd)
+        let parsedNotation = LLSDSerialize.parse(notation)
+        XCTAssertEqual(parsedNotation["test"].asInt64(), 123)
+    }
+
+    func testAsBinaryAndCodableRoundtrip() throws {
+        let blob = Data([0xDE, 0xAD, 0xBE, 0xEF])
+        let binSD = LLSD.binary(blob)
+        XCTAssertEqual(binSD.asBinary(), blob)
+        XCTAssertEqual(LLSD.integer(1).asBinary(), Data())
+
+        let uuid = LLUUID(string: "d7be0172-11c5-4927-a0d4-123456789abc")!
+        let date = LLDate(secondsSinceEpoch: 1700000000.0)
+        let uri = LLURI(uriString: "https://secondlife.com/api")
+
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+
+        let decodedUUID = try decoder.decode(LLUUID.self, from: encoder.encode(uuid))
+        XCTAssertEqual(decodedUUID, uuid)
+
+        let decodedDate = try decoder.decode(LLDate.self, from: encoder.encode(date))
+        XCTAssertEqual(decodedDate.secondsSinceEpoch, date.secondsSinceEpoch, accuracy: 1.0)
+
+        let decodedURI = try decoder.decode(LLURI.self, from: encoder.encode(uri))
+        XCTAssertEqual(decodedURI, uri)
+    }
+
     static var allTests = [
         ("test64BitIntegerHandling", test64BitIntegerHandling),
         ("testBinaryDateLittleEndian", testBinaryDateLittleEndian),
@@ -246,5 +305,9 @@ final class LLSDTests: XCTestCase {
         ("testUnhyphenatedUUIDParsing", testUnhyphenatedUUIDParsing),
         ("testUppercaseAndMixedCaseUUIDParsing", testUppercaseAndMixedCaseUUIDParsing),
         ("testInvalidUUIDParsing", testInvalidUUIDParsing),
+        ("testBinaryShortStringTag", testBinaryShortStringTag),
+        ("testXMLEmptyTagVariants", testXMLEmptyTagVariants),
+        ("testAutoDetectParseMethod", testAutoDetectParseMethod),
+        ("testAsBinaryAndCodableRoundtrip", testAsBinaryAndCodableRoundtrip),
     ]
 }

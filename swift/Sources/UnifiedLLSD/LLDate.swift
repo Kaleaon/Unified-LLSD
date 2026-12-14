@@ -9,6 +9,22 @@ public struct LLDate: Equatable, Hashable, CustomStringConvertible, Codable {
         self.secondsSinceEpoch = secondsSinceEpoch
     }
 
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let str = try? container.decode(String.self), let d = LLDate(isoString: str) {
+            self = d
+        } else if let sec = try? container.decode(Double.self) {
+            self = LLDate(secondsSinceEpoch: sec)
+        } else {
+            self = LLDate.null
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(description)
+    }
+
     public init?(isoString: String) {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
