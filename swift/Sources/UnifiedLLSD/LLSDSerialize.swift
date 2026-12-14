@@ -84,8 +84,8 @@ public struct LLSDSerialize {
         case .string(let s): return s.isEmpty ? "<string/>" : "<string>\(xmlEscape(s))</string>"
         case .uuid(let u): return u.isNull ? "<uuid/>" : "<uuid>\(u.description)</uuid>"
         case .date(let d): return "<date>\(d.description)</date>"
-        case .uri(let u): return u.uriString.isEmpty ? "<uri/>" : "<uri>\(xmlEscape(u.description))</uri>"
-        case .binary(let b): return b.isEmpty ? "<binary encoding=\"base64\"/>" : "<binary encoding=\"base64\">\(b.base64EncodedString())</binary>"
+        case .uri(let u): return "<uri>\(xmlEscape(u.uriString))</uri>"
+        case .binary(let b): return "<binary encoding=\"base64\">\(b.base64EncodedString())</binary>"
         case .map(let m):
             var res = "<map>"
             for (k, v) in m {
@@ -104,7 +104,7 @@ public struct LLSDSerialize {
         }
     }
 
-    public static func xmlEscape(_ s: String) -> String {
+    private static func xmlEscape(_ s: String) -> String {
         return s.replacingOccurrences(of: "&", with: "&amp;")
                 .replacingOccurrences(of: "<", with: "&lt;")
                 .replacingOccurrences(of: ">", with: "&gt;")
@@ -112,146 +112,203 @@ public struct LLSDSerialize {
                 .replacingOccurrences(of: "'", with: "&apos;")
     }
 
-    public static func xmlUnescape(_ s: String) -> String {
-        return s.replacingOccurrences(of: "&lt;", with: "<")
-                .replacingOccurrences(of: "&gt;", with: ">")
-                .replacingOccurrences(of: "&quot;", with: "\"")
+    private static func xmlUnescape(_ s: String) -> String {
+        return s.replacingOccurrences(of: "&quot;", with: "\"")
                 .replacingOccurrences(of: "&apos;", with: "'")
                 .replacingOccurrences(of: "&#39;", with: "'")
+                .replacingOccurrences(of: "&gt;", with: ">")
+                .replacingOccurrences(of: "&lt;", with: "<")
                 .replacingOccurrences(of: "&amp;", with: "&")
     }
 
     public static func fromXML(_ xml: String) -> LLSD {
-        let clean = xml.trimmingCharacters(in: .whitespacesAndNewlines)
+        var clean = xml.trimmingCharacters(in: .whitespacesAndNewlines)
         if clean.isEmpty { return .undefined }
-        var pos = clean.startIndex
-        return parseXmlTree(clean, pos: &pos)
+        if clean.hasPrefix("<?xml") {
+            if let range = clean.range(of: "?>") {
+                clean = String(clean[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        if clean.hasPrefix("<llsd>") && clean.hasSuffix("</llsd>") {
+            clean = String(clean.dropFirst(6).dropLast(7)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return parseXmlValue(clean)
     }
 
-    private static func parseXmlTree(_ xml: String, pos: inout String.Index) -> LLSD {
-        skipXmlMisc(xml, pos: &pos)
-        guard pos < xml.endIndex else { return .undefined }
+    private static func parseXmlValue(_ xml: String) -> LLSD {
+        let clean = xml.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.isEmpty { return .undefined }
 
-        guard xml[pos] == "<" else { return .undefined }
-        let tagStart = xml.index(after: pos)
-        guard let tagEnd = xml[tagStart...].firstIndex(of: ">") else { return .undefined }
+        if clean.hasPrefix("<undef/>") || clean.hasPrefix("<undef />") { return .undefined }
 
-        let tagHeader = String(xml[tagStart..<tagEnd]).trimmingCharacters(in: .whitespaces)
-        let selfClosing = tagHeader.hasSuffix("/")
-        let cleanHeader = selfClosing ? String(tagHeader.dropLast()).trimmingCharacters(in: .whitespaces) : tagHeader
-
-        let components = cleanHeader.components(separatedBy: .whitespaces).filter { !$0.isEmpty }
-        let tagName = components.first ?? ""
-
-        pos = xml.index(after: tagEnd)
-
-        if tagName == "llsd" {
-            return parseXmlTree(xml, pos: &pos)
-        }
-        if tagName == "undef" {
-            return .undefined
+        if let match = regexMatch(clean, pattern: "^<boolean\\s*>(.*?)</boolean>") {
+            let v = match.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return .boolean(v == "true" || v == "1" || v == "t")
         }
 
-        var content = ""
-        if !selfClosing {
-            let closeTag = "</\(tagName)>"
-            if let closeRange = xml[pos...].range(of: closeTag) {
-                content = String(xml[pos..<closeRange.lowerBound])
-                pos = closeRange.upperBound
-            } else {
-                content = String(xml[pos...])
-                pos = xml.endIndex
+        if let match = regexMatch(clean, pattern: "^<integer\\s*>(.*?)</integer>") {
+            if let i = Int64(match.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                return .integer(i)
             }
         }
 
-        switch tagName {
-        case "boolean":
-            let t = content.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return .boolean(t == "true" || t == "1" || t == "t")
-        case "integer":
-            let t = content.trimmingCharacters(in: .whitespacesAndNewlines)
-            return .integer(Int64(t) ?? 0)
-        case "real":
-            let t = content.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if t == "nan" { return .real(.nan) }
-            if t == "inf" || t == "+inf" { return .real(.infinity) }
-            if t == "-inf" { return .real(-.infinity) }
-            return .real(Double(t) ?? 0.0)
-        case "string":
-            return .string(xmlUnescape(content))
-        case "uuid":
-            let t = content.trimmingCharacters(in: .whitespacesAndNewlines)
-            if t.isEmpty { return .uuid(LLUUID.null) }
-            return .uuid(LLUUID(string: t) ?? LLUUID.null)
-        case "date":
-            let t = content.trimmingCharacters(in: .whitespacesAndNewlines)
-            if t.isEmpty { return .date(LLDate.null) }
-            return .date(LLDate(isoString: t) ?? LLDate.null)
-        case "uri":
-            return .uri(LLURI(uriString: xmlUnescape(content.trimmingCharacters(in: .whitespacesAndNewlines))))
-        case "binary":
-            let t = content.trimmingCharacters(in: .whitespacesAndNewlines)
-            if t.isEmpty { return .binary(Data()) }
-            if let data = Data(base64Encoded: t, options: [.ignoreUnknownCharacters]) {
-                return .binary(data)
+        if let match = regexMatch(clean, pattern: "^<real\\s*>(.*?)</real>") {
+            let v = match.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if v == "nan" { return .real(Double.nan) }
+            if v == "inf" || v == "+inf" || v == "infinity" { return .real(Double.infinity) }
+            if v == "-inf" || v == "-infinity" { return .real(-Double.infinity) }
+            if let d = Double(v) { return .real(d) }
+        }
+
+        if clean.hasPrefix("<string/>") || clean.hasPrefix("<string />") { return .string("") }
+        if let match = regexMatch(clean, pattern: "^<string\\s*>(.*?)</string>") {
+            return .string(xmlUnescape(match))
+        }
+
+        if clean.hasPrefix("<uuid/>") || clean.hasPrefix("<uuid />") { return .uuid(LLUUID.null) }
+        if let match = regexMatch(clean, pattern: "^<uuid\\s*>(.*?)</uuid>") {
+            if let u = LLUUID(string: match.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                return .uuid(u)
             }
+        }
+
+        if clean.hasPrefix("<date/>") || clean.hasPrefix("<date />") { return .date(LLDate.null) }
+        if let match = regexMatch(clean, pattern: "^<date\\s*>(.*?)</date>") {
+            if let d = LLDate(isoString: match.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                return .date(d)
+            }
+        }
+
+        if clean.hasPrefix("<uri/>") || clean.hasPrefix("<uri />") { return .uri(LLURI(uriString: "")) }
+        if let match = regexMatch(clean, pattern: "^<uri\\s*>(.*?)</uri>") {
+            return .uri(LLURI(uriString: xmlUnescape(match.trimmingCharacters(in: .whitespacesAndNewlines))))
+        }
+
+        if clean.hasPrefix("<binary/>") || clean.hasPrefix("<binary />") ||
+           clean.hasPrefix("<binary encoding=\"base64\"/>") || clean.hasPrefix("<binary encoding=\"base64\" />") {
             return .binary(Data())
-        case "map":
-            var mapDict = [String: LLSD]()
-            var innerPos = content.startIndex
-            while innerPos < content.endIndex {
-                skipXmlMisc(content, pos: &innerPos)
-                if innerPos >= content.endIndex { break }
-                if let keyOpen = content[innerPos...].range(of: "<key>") {
-                    innerPos = keyOpen.upperBound
-                    if let keyClose = content[innerPos...].range(of: "</key>") {
-                        let rawKey = String(content[innerPos..<keyClose.lowerBound])
-                        let key = xmlUnescape(rawKey)
-                        innerPos = keyClose.upperBound
-                        let val = parseXmlTree(content, pos: &innerPos)
-                        mapDict[key] = val
-                    } else { break }
-                } else { break }
+        }
+        if let (encoding, content) = parseBinaryXml(clean) {
+            if encoding == "base16" {
+                var bytes = [UInt8]()
+                var index = content.startIndex
+                while index < content.endIndex {
+                    let nextIndex = content.index(index, offsetBy: 2, limitedBy: content.endIndex) ?? content.endIndex
+                    if let byte = UInt8(content[index..<nextIndex], radix: 16) {
+                        bytes.append(byte)
+                    }
+                    index = nextIndex
+                }
+                return .binary(Data(bytes))
+            } else {
+                if let data = Data(base64Encoded: content) {
+                    return .binary(data)
+                }
             }
-            return .map(mapDict)
-        case "array":
+        }
+
+        if clean.hasPrefix("<map>") || clean.hasPrefix("<map/>") || clean.hasPrefix("<map />") {
+            if clean.hasPrefix("<map/>") || clean.hasPrefix("<map />") { return .map([:]) }
+            var map = [String: LLSD]()
+            if let range = clean.range(of: "</map>", options: .backwards) {
+                var inner = String(clean[clean.index(clean.startIndex, offsetBy: 5)..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+                while !inner.isEmpty {
+                    guard let keyMatch = regexMatch(inner, pattern: "^<key\\s*>(.*?)</key>") else { break }
+                    let key = xmlUnescape(keyMatch)
+                    if let keyTagRange = inner.range(of: "</key>") {
+                        inner = String(inner[keyTagRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    } else { break }
+
+                    let valEndIdx = findMatchingXmlEndTag(inner)
+                    guard valEndIdx > 0 else { break }
+                    let valXml = String(inner[..<inner.index(inner.startIndex, offsetBy: valEndIdx)])
+                    map[key] = parseXmlValue(valXml)
+                    inner = String(inner[inner.index(inner.startIndex, offsetBy: valEndIdx)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+            }
+            return .map(map)
+        }
+
+        if clean.hasPrefix("<array>") || clean.hasPrefix("<array/>") {
+            if clean.hasPrefix("<array/>") { return .array([]) }
             var arr = [LLSD]()
-            var innerPos = content.startIndex
-            while innerPos < content.endIndex {
-                skipXmlMisc(content, pos: &innerPos)
-                if innerPos >= content.endIndex { break }
-                if content[innerPos] == "<" {
-                    arr.append(parseXmlTree(content, pos: &innerPos))
-                } else {
-                    innerPos = content.index(after: innerPos)
+            if let range = clean.range(of: "</array>", options: .backwards) {
+                var inner = String(clean[clean.index(clean.startIndex, offsetBy: 7)..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+                while !inner.isEmpty {
+                    let valEndIdx = findMatchingXmlEndTag(inner)
+                    guard valEndIdx > 0 else { break }
+                    let valXml = String(inner[..<inner.index(inner.startIndex, offsetBy: valEndIdx)])
+                    arr.append(parseXmlValue(valXml))
+                    inner = String(inner[inner.index(inner.startIndex, offsetBy: valEndIdx)...]).trimmingCharacters(in: .whitespacesAndNewlines)
                 }
             }
             return .array(arr)
-        default:
-            return .undefined
         }
+
+        return .undefined
     }
 
-    private static func skipXmlMisc(_ xml: String, pos: inout String.Index) {
-        while pos < xml.endIndex {
-            if xml[pos].isWhitespace {
-                pos = xml.index(after: pos)
-                continue
-            }
-            if xml[pos...].hasPrefix("<?") {
-                if let end = xml[pos...].range(of: "?>") {
-                    pos = end.upperBound
-                    continue
-                }
-            }
-            if xml[pos...].hasPrefix("<!--") {
-                if let end = xml[pos...].range(of: "-->") {
-                    pos = end.upperBound
-                    continue
-                }
-            }
-            break
+    private static func regexMatch(_ str: String, pattern: String) -> String? {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators]) else { return nil }
+        let nsString = str as NSString
+        guard let match = regex.firstMatch(in: str, options: [], range: NSRange(location: 0, length: nsString.length)),
+              match.numberOfRanges > 1 else { return nil }
+        return nsString.substring(with: match.range(at: 1))
+    }
+
+    private static func parseBinaryXml(_ str: String) -> (String, String)? {
+        guard let regex = try? NSRegularExpression(pattern: "^<binary(?:\\s+encoding=\"([^\"]*)\")?\\s*>(.*?)</binary>", options: [.dotMatchesLineSeparators]) else { return nil }
+        let nsString = str as NSString
+        guard let match = regex.firstMatch(in: str, options: [], range: NSRange(location: 0, length: nsString.length)) else { return nil }
+        let enc = match.range(at: 1).location != NSNotFound ? nsString.substring(with: match.range(at: 1)).lowercased() : "base64"
+        let content = nsString.substring(with: match.range(at: 2)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return (enc, content)
+    }
+
+    private static func findMatchingXmlEndTag(_ xml: String) -> Int {
+        let clean = xml.trimmingCharacters(in: .whitespaces)
+        guard clean.hasPrefix("<") else { return -1 }
+        let spaceIdx = clean.firstIndex(of: " ")
+        let closeAngleIdx = clean.firstIndex(of: ">")
+        guard let closeAngle = closeAngleIdx else { return -1 }
+
+        var tagName = ""
+        if let space = spaceIdx, space < closeAngle {
+            tagName = String(clean[clean.index(after: clean.startIndex)..<space])
+        } else {
+            tagName = String(clean[clean.index(after: clean.startIndex)..<closeAngle])
         }
+        if tagName.hasSuffix("/") || clean[..<clean.index(after: closeAngle)].hasSuffix("/>") {
+            return clean.distance(from: clean.startIndex, to: clean.index(after: closeAngle))
+        }
+
+        let closingTag = "</\(tagName)>"
+        var depth = 0
+        var pos = clean.startIndex
+
+        while pos < clean.endIndex {
+            let sub = clean[pos...]
+            guard let nextCloseRange = sub.range(of: closingTag) else { return -1 }
+            let nextOpenRange = sub.range(of: "<\(tagName)")
+
+            if let nextOpen = nextOpenRange, nextOpen.lowerBound < nextCloseRange.lowerBound {
+                if let endOpenAngle = clean[nextOpen.lowerBound...].firstIndex(of: ">") {
+                    if clean[clean.index(before: endOpenAngle)] != "/" {
+                        depth += 1
+                    }
+                    pos = clean.index(after: endOpenAngle)
+                } else {
+                    return -1
+                }
+            } else {
+                depth -= 1
+                pos = nextCloseRange.upperBound
+                if depth == 0 {
+                    return clean.distance(from: clean.startIndex, to: pos)
+                }
+            }
+        }
+        return -1
     }
 
     // --- Binary ---
@@ -278,8 +335,8 @@ public struct LLSDSerialize {
         case .string(let s):
             data.append(115) // 's'
             let utf8 = Data(s.utf8)
-            var beLen = Int32(utf8.count).bigEndian
-            withUnsafeBytes(of: &beLen) { data.append(contentsOf: $0) }
+            var len32 = Int32(utf8.count).bigEndian
+            withUnsafeBytes(of: &len32) { data.append(contentsOf: $0) }
             data.append(utf8)
         case .uuid(let u):
             data.append(117) // 'u'
@@ -291,456 +348,544 @@ public struct LLSDSerialize {
         case .uri(let u):
             data.append(108) // 'l'
             let utf8 = Data(u.uriString.utf8)
-            var beLen = Int32(utf8.count).bigEndian
-            withUnsafeBytes(of: &beLen) { data.append(contentsOf: $0) }
+            var len32 = Int32(utf8.count).bigEndian
+            withUnsafeBytes(of: &len32) { data.append(contentsOf: $0) }
             data.append(utf8)
         case .binary(let b):
             data.append(98) // 'b'
-            var beLen = Int32(b.count).bigEndian
-            withUnsafeBytes(of: &beLen) { data.append(contentsOf: $0) }
+            var len32 = Int32(b.count).bigEndian
+            withUnsafeBytes(of: &len32) { data.append(contentsOf: $0) }
             data.append(b)
         case .map(let m):
             data.append(123) // '{'
-            var beCount = Int32(m.count).bigEndian
-            withUnsafeBytes(of: &beCount) { data.append(contentsOf: $0) }
+            var count32 = Int32(m.count).bigEndian
+            withUnsafeBytes(of: &count32) { data.append(contentsOf: $0) }
             for (k, v) in m {
-                let kUtf8 = Data(k.utf8)
                 data.append(107) // 'k'
-                var beKLen = Int32(kUtf8.count).bigEndian
-                withUnsafeBytes(of: &beKLen) { data.append(contentsOf: $0) }
+                let kUtf8 = Data(k.utf8)
+                var kLen32 = Int32(kUtf8.count).bigEndian
+                withUnsafeBytes(of: &kLen32) { data.append(contentsOf: $0) }
                 data.append(kUtf8)
                 writeBinary(&data, v)
             }
             data.append(125) // '}'
         case .array(let a):
             data.append(91) // '['
-            var beCount = Int32(a.count).bigEndian
-            withUnsafeBytes(of: &beCount) { data.append(contentsOf: $0) }
-            for v in a {
-                writeBinary(&data, v)
+            var count32 = Int32(a.count).bigEndian
+            withUnsafeBytes(of: &count32) { data.append(contentsOf: $0) }
+            for item in a {
+                writeBinary(&data, item)
             }
             data.append(93) // ']'
         }
     }
 
-    public static func fromBinary(_ data: Data) -> LLSD {
-        guard !data.isEmpty else { return .undefined }
-        var offset = 0
-        if data.count >= 2 && data[0] == 0x3c && data[1] == 0x3f { // "<? llsd/binary ?>\n"
-            if let newlineIndex = data.firstIndex(of: 0x0a) {
-                offset = newlineIndex + 1
-            }
-        }
-        return readBinary(data, offset: &offset)
-    }
-
-    private static func readInt32BigEndian(_ data: Data, at offset: Int) -> Int32 {
-        return data.subdata(in: offset..<offset+4).withUnsafeBytes { ptr -> Int32 in
+    private static func loadInt32BE(_ data: Data, at offset: Int) -> Int32 {
+        return data.subdata(in: offset..<(offset + 4)).withUnsafeBytes { ptr -> Int32 in
             var val: Int32 = 0
             memcpy(&val, ptr.baseAddress!, 4)
             return val
         }.bigEndian
     }
 
-    private static func readUInt64Raw(_ data: Data, at offset: Int) -> UInt64 {
-        return data.subdata(in: offset..<offset+8).withUnsafeBytes { ptr -> UInt64 in
+    private static func loadUInt64BE(_ data: Data, at offset: Int) -> UInt64 {
+        return data.subdata(in: offset..<(offset + 8)).withUnsafeBytes { ptr -> UInt64 in
             var val: UInt64 = 0
             memcpy(&val, ptr.baseAddress!, 8)
             return val
-        }
+        }.bigEndian
     }
 
-    private static func readBinary(_ data: Data, offset: inout Int) -> LLSD {
-        guard offset < data.count else { return .undefined }
-        let tag = data[offset]
-        offset += 1
+    private static func loadUInt64LE(_ data: Data, at offset: Int) -> UInt64 {
+        return data.subdata(in: offset..<(offset + 8)).withUnsafeBytes { ptr -> UInt64 in
+            var val: UInt64 = 0
+            memcpy(&val, ptr.baseAddress!, 8)
+            return val
+        }.littleEndian
+    }
+
+    public static func fromBinary(_ data: Data) -> LLSD {
+        guard !data.isEmpty else { return .undefined }
+        var offset = 0
+        if data.count >= 2 && data[0] == 60 && data[1] == 63 { // '<?'
+            for i in 0..<data.count {
+                if data[i] == 10 { // '\n'
+                    offset = i + 1
+                    break
+                }
+            }
+        }
+        let res = readBinaryValue(data, offset: offset)
+        return res.value
+    }
+
+    private struct ReadResult {
+        let value: LLSD
+        let offset: Int
+    }
+
+    private static func readBinaryValue(_ data: Data, offset: Int) -> ReadResult {
+        guard offset < data.count else { return ReadResult(value: .undefined, offset: offset) }
+        var pos = offset
+        let tag = data[pos]
+        pos += 1
 
         switch tag {
         case 33: // '!'
-            return .undefined
+            return ReadResult(value: .undefined, offset: pos)
         case 49: // '1'
-            return .boolean(true)
+            return ReadResult(value: .boolean(true), offset: pos)
         case 48: // '0'
-            return .boolean(false)
+            return ReadResult(value: .boolean(false), offset: pos)
         case 105: // 'i'
-            guard offset + 4 <= data.count else { return .undefined }
-            let val = readInt32BigEndian(data, at: offset)
-            offset += 4
-            return .integer(Int64(val))
+            guard pos + 4 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+            let be32 = loadInt32BE(data, at: pos)
+            return ReadResult(value: .integer(Int64(be32)), offset: pos + 4)
         case 114: // 'r'
-            guard offset + 8 <= data.count else { return .undefined }
-            let beBits = readUInt64Raw(data, at: offset).bigEndian
-            offset += 8
-            return .real(Double(bitPattern: beBits))
+            guard pos + 8 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+            let be64 = loadUInt64BE(data, at: pos)
+            let doubleVal = Double(bitPattern: be64)
+            return ReadResult(value: .real(doubleVal), offset: pos + 8)
         case 115: // 's'
-            guard offset + 4 <= data.count else { return .undefined }
-            let len = Int(readInt32BigEndian(data, at: offset))
-            offset += 4
-            guard len >= 0, offset + len <= data.count else { return .undefined }
-            let strData = data.subdata(in: offset..<offset+len)
-            offset += len
+            guard pos + 4 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+            let len32 = Int(loadInt32BE(data, at: pos))
+            pos += 4
+            guard len32 >= 0 && pos + len32 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+            let strData = data.subdata(in: pos..<pos+len32)
             let str = String(data: strData, encoding: .utf8) ?? ""
-            return .string(str)
+            return ReadResult(value: .string(str), offset: pos + len32)
         case 83: // 'S' (Short string)
-            guard offset + 1 <= data.count else { return .undefined }
-            let len = Int(data[offset])
-            offset += 1
-            guard len >= 0, offset + len <= data.count else { return .undefined }
-            let strData = data.subdata(in: offset..<offset+len)
-            offset += len
+            guard pos + 1 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+            let len8 = Int(data[pos])
+            pos += 1
+            guard pos + len8 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+            let strData = data.subdata(in: pos..<pos+len8)
             let str = String(data: strData, encoding: .utf8) ?? ""
-            return .string(str)
+            return ReadResult(value: .string(str), offset: pos + len8)
         case 117: // 'u'
-            guard offset + 16 <= data.count else { return .undefined }
-            let bytes = Array(data.subdata(in: offset..<offset+16))
-            offset += 16
-            return .uuid(LLUUID(bytes: bytes))
+            guard pos + 16 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+            let bytes = Array(data.subdata(in: pos..<pos+16))
+            return ReadResult(value: .uuid(LLUUID(bytes: bytes)), offset: pos + 16)
         case 100: // 'd'
-            guard offset + 8 <= data.count else { return .undefined }
-            let leBits = readUInt64Raw(data, at: offset).littleEndian
-            offset += 8
-            return .date(LLDate(secondsSinceEpoch: Double(bitPattern: leBits)))
+            guard pos + 8 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+            let le64 = loadUInt64LE(data, at: pos)
+            let doubleVal = Double(bitPattern: le64)
+            return ReadResult(value: .date(LLDate(secondsSinceEpoch: doubleVal)), offset: pos + 8)
         case 108: // 'l'
-            guard offset + 4 <= data.count else { return .undefined }
-            let len = Int(readInt32BigEndian(data, at: offset))
-            offset += 4
-            guard len >= 0, offset + len <= data.count else { return .undefined }
-            let strData = data.subdata(in: offset..<offset+len)
-            offset += len
+            guard pos + 4 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+            let len32 = Int(loadInt32BE(data, at: pos))
+            pos += 4
+            guard len32 >= 0 && pos + len32 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+            let strData = data.subdata(in: pos..<pos+len32)
             let str = String(data: strData, encoding: .utf8) ?? ""
-            return .uri(LLURI(uriString: str))
+            return ReadResult(value: .uri(LLURI(uriString: str)), offset: pos + len32)
         case 98: // 'b'
-            guard offset + 4 <= data.count else { return .undefined }
-            let len = Int(readInt32BigEndian(data, at: offset))
-            offset += 4
-            guard len >= 0, offset + len <= data.count else { return .undefined }
-            let binData = data.subdata(in: offset..<offset+len)
-            offset += len
-            return .binary(binData)
+            guard pos + 4 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+            let len32 = Int(loadInt32BE(data, at: pos))
+            pos += 4
+            guard len32 >= 0 && pos + len32 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+            let binData = data.subdata(in: pos..<pos+len32)
+            return ReadResult(value: .binary(binData), offset: pos + len32)
         case 123: // '{'
-            guard offset + 4 <= data.count else { return .undefined }
-            let count = Int(readInt32BigEndian(data, at: offset))
-            offset += 4
-            var mapDict = [String: LLSD]()
+            guard pos + 4 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+            let count = Int(loadInt32BE(data, at: pos))
+            pos += 4
+            guard count >= 0 else { return ReadResult(value: .undefined, offset: data.count) }
+            var map = [String: LLSD]()
             for _ in 0..<count {
-                guard offset < data.count else { break }
-                let keyTag = data[offset]
-                offset += 1
-                var key = ""
-                if keyTag == 107 || keyTag == 115 { // 'k' or 's'
-                    guard offset + 4 <= data.count else { break }
-                    let klen = Int(readInt32BigEndian(data, at: offset))
-                    offset += 4
-                    guard klen >= 0, offset + klen <= data.count else { break }
-                    let kData = data.subdata(in: offset..<offset+klen)
-                    offset += klen
-                    key = String(data: kData, encoding: .utf8) ?? ""
-                } else if keyTag == 83 { // 'S'
-                    guard offset + 1 <= data.count else { break }
-                    let klen = Int(data[offset])
-                    offset += 1
-                    guard klen >= 0, offset + klen <= data.count else { break }
-                    let kData = data.subdata(in: offset..<offset+klen)
-                    offset += klen
-                    key = String(data: kData, encoding: .utf8) ?? ""
+                guard pos < data.count else { break }
+                let kTag = data[pos]
+                pos += 1
+                let keyStr: String
+                if kTag == 107 || kTag == 115 { // 'k' or 's'
+                    guard pos + 4 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+                    let kLen = Int(loadInt32BE(data, at: pos))
+                    pos += 4
+                    guard kLen >= 0 && pos + kLen <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+                    keyStr = String(data: data.subdata(in: pos..<pos+kLen), encoding: .utf8) ?? ""
+                    pos += kLen
+                } else if kTag == 83 { // 'S'
+                    guard pos + 1 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+                    let kLen = Int(data[pos])
+                    pos += 1
+                    guard pos + kLen <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+                    keyStr = String(data: data.subdata(in: pos..<pos+kLen), encoding: .utf8) ?? ""
+                    pos += kLen
                 } else {
-                    break
+                    return ReadResult(value: .undefined, offset: data.count)
                 }
-                let val = readBinary(data, offset: &offset)
-                mapDict[key] = val
+
+                let valRes = readBinaryValue(data, offset: pos)
+                map[keyStr] = valRes.value
+                pos = valRes.offset
             }
-            if offset < data.count && data[offset] == 125 { // '}'
-                offset += 1
+            if pos < data.count && data[pos] == 125 { // '}'
+                pos += 1
             }
-            return .map(mapDict)
+            return ReadResult(value: .map(map), offset: pos)
         case 91: // '['
-            guard offset + 4 <= data.count else { return .undefined }
-            let count = Int(readInt32BigEndian(data, at: offset))
-            offset += 4
+            guard pos + 4 <= data.count else { return ReadResult(value: .undefined, offset: data.count) }
+            let count = Int(loadInt32BE(data, at: pos))
+            pos += 4
+            guard count >= 0 else { return ReadResult(value: .undefined, offset: data.count) }
             var arr = [LLSD]()
             for _ in 0..<count {
-                arr.append(readBinary(data, offset: &offset))
+                let valRes = readBinaryValue(data, offset: pos)
+                arr.append(valRes.value)
+                pos = valRes.offset
             }
-            if offset < data.count && data[offset] == 93 { // ']'
-                offset += 1
+            if pos < data.count && data[pos] == 93 { // ']'
+                pos += 1
             }
-            return .array(arr)
+            return ReadResult(value: .array(arr), offset: pos)
         default:
-            return .undefined
+            return ReadResult(value: .undefined, offset: pos)
         }
     }
 
     // --- Notation ---
     public static func toNotation(_ sd: LLSD) -> String {
         switch sd {
-        case .undefined: return "!"
-        case .boolean(let b): return b ? "true" : "false"
-        case .integer(let i): return "i\(i)"
+        case .undefined:
+            return "!"
+        case .boolean(let b):
+            return b ? "true" : "false"
+        case .integer(let i):
+            return "i\(i)"
         case .real(let r):
             if r.isNaN { return "rnan" }
             if r.isInfinite { return r > 0 ? "rinf" : "r-inf" }
             return "r\(r)"
         case .string(let s):
-            var res = "'"
-            for c in s {
-                if c == "'" || c == "\\" { res.append("\\") }
-                res.append(c)
-            }
-            res.append("'")
-            return res
-        case .uuid(let u): return "u\(u.description)"
-        case .date(let d): return "d\"\(d.description)\""
-        case .uri(let u): return "l\"\(u.description)\""
-        case .binary(let b): return "b64\"\(b.base64EncodedString())\""
+            return "'\(notationEscape(s))'"
+        case .uuid(let u):
+            return "u\(u.description)"
+        case .date(let d):
+            return "d\"\(d.description)\""
+        case .uri(let u):
+            return "l\"\(notationEscapeDouble(u.uriString))\""
+        case .binary(let b):
+            return "b64\"\(b.base64EncodedString())\""
         case .map(let m):
-            var res = "{"
-            var first = true
-            for (k, v) in m {
-                if !first { res += "," }
-                first = false
-                res += "'"
-                for c in k {
-                    if c == "'" || c == "\\" { res.append("\\") }
-                    res.append(c)
-                }
-                res += "':"
-                res += toNotation(v)
-            }
-            res += "}"
-            return res
+            let pairs = m.map { "'\(notationEscape($0.key))':\(toNotation($0.value))" }
+            return "{\(pairs.joined(separator: ","))}"
         case .array(let a):
-            var res = "["
-            for (idx, v) in a.enumerated() {
-                if idx > 0 { res += "," }
-                res += toNotation(v)
-            }
-            res += "]"
-            return res
+            let items = a.map { toNotation($0) }
+            return "[\(items.joined(separator: ","))]"
         }
+    }
+
+    private static func notationEscape(_ s: String) -> String {
+        return s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'")
+    }
+
+    private static func notationEscapeDouble(_ s: String) -> String {
+        return s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
     }
 
     public static func fromNotation(_ text: String) -> LLSD {
-        var clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if clean.hasPrefix("<? llsd/notation ?>") || clean.hasPrefix("<?llsd/notation?>") {
-            if let newlineIndex = clean.firstIndex(of: "\n") {
-                clean = String(clean[clean.index(after: newlineIndex)...])
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.isEmpty { return .undefined }
+        var input = clean
+        if input.hasPrefix("<?llsd/notation?>") || input.hasPrefix("<? llsd/notation ?>") {
+            if let range = input.range(of: "\n") {
+                input = String(input[range.upperBound...])
             }
         }
-        var pos = clean.startIndex
-        return NotationParser(text: clean).parseValue(pos: &pos)
+        return SwiftNotationParser(input).parse()
+    }
+}
+
+private class SwiftNotationParser {
+    private let text: String
+    private var index: String.Index
+
+    init(_ text: String) {
+        self.text = text
+        self.index = text.startIndex
     }
 
-    private class NotationParser {
-        let text: String
+    func parse() -> LLSD {
+        skipWs()
+        return parseValue()
+    }
 
-        init(text: String) {
-            self.text = text
+    private func skipWs() {
+        while index < text.endIndex && text[index].isWhitespace {
+            index = text.index(after: index)
         }
+    }
 
-        func parseValue(pos: inout String.Index) -> LLSD {
-            skipWs(pos: &pos)
-            guard pos < text.endIndex else { return .undefined }
+    private func peek() -> Character? {
+        return index < text.endIndex ? text[index] : nil
+    }
 
-            let c = text[pos]
-            switch c {
-            case "!":
-                pos = text.index(after: pos)
-                return .undefined
-            case "1":
-                pos = text.index(after: pos)
-                return .boolean(true)
-            case "0":
-                pos = text.index(after: pos)
-                return .boolean(false)
-            case "t", "T":
-                return parseBoolWord(pos: &pos, word: "true", value: true)
-            case "f", "F":
-                return parseBoolWord(pos: &pos, word: "false", value: false)
-            case "i":
-                pos = text.index(after: pos)
-                let word = parseNumberWord(pos: &pos)
-                return .integer(Int64(word) ?? 0)
-            case "r":
-                pos = text.index(after: pos)
-                let word = parseNumberWord(pos: &pos).lowercased()
-                if word == "nan" { return .real(.nan) }
-                if word == "inf" || word == "+inf" { return .real(.infinity) }
-                if word == "-inf" { return .real(-.infinity) }
-                return .real(Double(word) ?? 0.0)
-            case "'", "\"":
-                return .string(parseQuoted(pos: &pos))
-            case "s":
-                pos = text.index(after: pos)
-                if pos < text.endIndex && text[pos] == "(" {
-                    pos = text.index(after: pos)
-                    let numStart = pos
-                    while pos < text.endIndex && text[pos] != ")" { pos = text.index(after: pos) }
-                    let size = Int(text[numStart..<pos]) ?? 0
-                    if pos < text.endIndex { pos = text.index(after: pos) } // ')'
-                    if pos < text.endIndex && (text[pos] == "\"" || text[pos] == "'") { pos = text.index(after: pos) }
-                    let endPos = text.index(pos, offsetBy: size, limitedBy: text.endIndex) ?? text.endIndex
-                    let str = String(text[pos..<endPos])
-                    pos = endPos
-                    if pos < text.endIndex && (text[pos] == "\"" || text[pos] == "'") { pos = text.index(after: pos) }
-                    return .string(str)
-                }
-                if pos < text.endIndex && (text[pos] == "\"" || text[pos] == "'") {
-                    return .string(parseQuoted(pos: &pos))
-                }
-                return .string("")
-            case "u":
-                pos = text.index(after: pos)
-                let endPos = text.index(pos, offsetBy: 36, limitedBy: text.endIndex) ?? text.endIndex
-                let uStr = String(text[pos..<endPos])
-                pos = endPos
-                return .uuid(LLUUID(string: uStr) ?? LLUUID.null)
-            case "d":
-                pos = text.index(after: pos)
-                let iso = parseQuotedAfterTag(pos: &pos)
-                return .date(LLDate(isoString: iso) ?? LLDate.null)
-            case "l":
-                pos = text.index(after: pos)
-                let uri = parseQuotedAfterTag(pos: &pos)
-                return .uri(LLURI(uriString: uri))
-            case "b":
-                return parseBinaryNotation(pos: &pos)
-            case "{":
-                return parseMap(pos: &pos)
-            case "[":
-                return parseArray(pos: &pos)
-            default:
-                pos = text.index(after: pos)
-                return .undefined
+    private func peekAt(_ offset: Int) -> Character? {
+        guard let idx = text.index(index, offsetBy: offset, limitedBy: text.endIndex), idx < text.endIndex else { return nil }
+        return text[idx]
+    }
+
+    @discardableResult
+    private func consume() -> Character {
+        let c = text[index]
+        index = text.index(after: index)
+        return c
+    }
+
+    private func expect(_ c: Character) {
+        if index < text.endIndex && text[index] == c {
+            index = text.index(after: index)
+        }
+    }
+
+    func parseValue() -> LLSD {
+        skipWs()
+        guard let c = peek() else { return .undefined }
+
+        if c == "!" {
+            consume()
+            return .undefined
+        }
+        if c == "T" || c == "t" { return parseBoolWord(true) }
+        if c == "F" || c == "f" { return parseBoolWord(false) }
+        if c == "1" { consume(); return .boolean(true) }
+        if c == "0" { consume(); return .boolean(false) }
+        if c == "i" {
+            consume()
+            let numStr = parseNumberWord()
+            return .integer(Int64(numStr) ?? 0)
+        }
+        if c == "r" {
+            consume()
+            let word = parseNumberWord()
+            let wLower = word.lowercased()
+            if wLower == "nan" { return .real(Double.nan) }
+            if wLower == "inf" || wLower == "+inf" { return .real(Double.infinity) }
+            if wLower == "-inf" { return .real(-Double.infinity) }
+            return .real(Double(word) ?? 0.0)
+        }
+        if c == "u" {
+            consume()
+            let uuidStr = parseUuidLiteral()
+            if let u = LLUUID(string: uuidStr) {
+                return .uuid(u)
             }
+            return .uuid(LLUUID.null)
         }
-
-        private func skipWs(pos: inout String.Index) {
-            while pos < text.endIndex && text[pos].isWhitespace {
-                pos = text.index(after: pos)
+        if c == "d" {
+            consume()
+            let str = parseQuotedAfterTag()
+            if let d = LLDate(isoString: str) {
+                return .date(d)
             }
+            return .date(LLDate.null)
         }
+        if c == "l" {
+            consume()
+            let str = parseQuotedAfterTag()
+            return .uri(LLURI(uriString: str))
+        }
+        if c == "b" { return parseBinaryNotation() }
+        if c == "s" { return parseSizedString() }
+        if c == "'" { return .string(parseSingleQuoted()) }
+        if c == "\"" { return .string(parseDoubleQuoted()) }
+        if c == "{" { return parseMap() }
+        if c == "[" { return parseArray() }
 
-        private func parseBoolWord(pos: inout String.Index, word: String, value: Bool) -> LLSD {
-            let endWord = text.index(pos, offsetBy: word.count, limitedBy: text.endIndex) ?? text.endIndex
-            let sub = String(text[pos..<endWord]).lowercased()
-            if sub == word {
-                pos = endWord
+        consume()
+        return .undefined
+    }
+
+    private func parseBoolWord(_ val: Bool) -> LLSD {
+        let word = val ? "true" : "false"
+        if let endIdx = text.index(index, offsetBy: word.count, limitedBy: text.endIndex) {
+            let sub = String(text[index..<endIdx])
+            if sub.lowercased() == word {
+                index = endIdx
             } else {
-                pos = text.index(after: pos)
+                consume()
             }
-            return .boolean(value)
+        } else {
+            consume()
         }
+        return .boolean(val)
+    }
 
-        private func parseNumberWord(pos: inout String.Index) -> String {
-            let start = pos
-            while pos < text.endIndex {
-                let c = text[pos]
-                if c.isWhitespace || c == "," || c == "}" || c == "]" || c == ":" { break }
-                pos = text.index(after: pos)
-            }
-            return String(text[start..<pos])
+    private func parseNumberWord() -> String {
+        let start = index
+        while index < text.endIndex {
+            let c = text[index]
+            if c.isWhitespace || c == "," || c == "}" || c == "]" { break }
+            index = text.index(after: index)
         }
+        return String(text[start..<index])
+    }
 
-        private func parseQuotedAfterTag(pos: inout String.Index) -> String {
-            skipWs(pos: &pos)
-            guard pos < text.endIndex else { return "" }
-            if text[pos] == "\"" || text[pos] == "'" {
-                return parseQuoted(pos: &pos)
-            }
-            return ""
-        }
+    private func parseUuidLiteral() -> String {
+        skipWs()
+        if peek() == "\"" { return parseDoubleQuoted() }
+        if peek() == "'" { return parseSingleQuoted() }
+        let start = index
+        let end = text.index(index, offsetBy: 36, limitedBy: text.endIndex) ?? text.endIndex
+        index = end
+        return String(text[start..<end])
+    }
 
-        private func parseQuoted(pos: inout String.Index) -> String {
-            guard pos < text.endIndex else { return "" }
-            let quoteChar = text[pos]
-            pos = text.index(after: pos)
-            var res = ""
-            while pos < text.endIndex && text[pos] != quoteChar {
-                if text[pos] == "\\" {
-                    pos = text.index(after: pos)
-                    if pos < text.endIndex {
-                        let esc = text[pos]
-                        switch esc {
-                        case "n": res.append("\n")
-                        case "r": res.append("\r")
-                        case "t": res.append("\t")
-                        default: res.append(esc)
-                        }
-                    }
-                } else {
-                    res.append(text[pos])
+    private func parseQuotedAfterTag() -> String {
+        skipWs()
+        if peek() == "\"" { return parseDoubleQuoted() }
+        if peek() == "'" { return parseSingleQuoted() }
+        return ""
+    }
+
+    private func parseDoubleQuoted() -> String {
+        expect("\"")
+        var res = ""
+        while index < text.endIndex && text[index] != "\"" {
+            if text[index] == "\\" {
+                let nextIdx = text.index(after: index)
+                if nextIdx < text.endIndex {
+                    index = nextIdx
+                    res.append(decodeEscape(text[index]))
                 }
-                pos = text.index(after: pos)
+            } else {
+                res.append(text[index])
             }
-            if pos < text.endIndex { pos = text.index(after: pos) }
-            return res
+            index = text.index(after: index)
         }
+        if index < text.endIndex { consume() }
+        return res
+    }
 
-        private func parseBinaryNotation(pos: inout String.Index) -> LLSD {
-            pos = text.index(after: pos) // 'b'
-            let sub = String(text[pos...])
-            if sub.hasPrefix("64") {
-                pos = text.index(pos, offsetBy: 2)
-                let b64 = parseQuotedAfterTag(pos: &pos)
-                if let data = Data(base64Encoded: b64, options: [.ignoreUnknownCharacters]) {
-                    return .binary(data)
+    private func parseSingleQuoted() -> String {
+        expect("'")
+        var res = ""
+        while index < text.endIndex && text[index] != "'" {
+            if text[index] == "\\" {
+                let nextIdx = text.index(after: index)
+                if nextIdx < text.endIndex {
+                    index = nextIdx
+                    res.append(decodeEscape(text[index]))
                 }
-                return .binary(Data())
-            } else if sub.hasPrefix("16") {
-                pos = text.index(pos, offsetBy: 2)
-                let hex = parseQuotedAfterTag(pos: &pos)
-                var data = Data()
-                var idx = hex.startIndex
-                while idx < hex.endIndex {
-                    let nextIdx = hex.index(idx, offsetBy: 2, limitedBy: hex.endIndex) ?? hex.endIndex
-                    if let byte = UInt8(hex[idx..<nextIdx], radix: 16) {
-                        data.append(byte)
-                    }
-                    idx = nextIdx
-                }
+            } else {
+                res.append(text[index])
+            }
+            index = text.index(after: index)
+        }
+        if index < text.endIndex { consume() }
+        return res
+    }
+
+    private func decodeEscape(_ c: Character) -> Character {
+        if c == "n" { return "\n" }
+        if c == "t" { return "\t" }
+        if c == "r" { return "\r" }
+        return c
+    }
+
+    private func parseSizedString() -> LLSD {
+        consume() // 's'
+        if peek() == "(" {
+            consume()
+            let numStart = index
+            while index < text.endIndex && text[index] != ")" {
+                index = text.index(after: index)
+            }
+            let sizeStr = String(text[numStart..<index])
+            let size = Int(sizeStr) ?? 0
+            if index < text.endIndex { consume() } // ')'
+            if index < text.endIndex && (text[index] == "\"" || text[index] == "'") { consume() }
+            let end = text.index(index, offsetBy: size, limitedBy: text.endIndex) ?? text.endIndex
+            let s = String(text[index..<end])
+            index = end
+            if index < text.endIndex && (text[index] == "\"" || text[index] == "'") { consume() }
+            return .string(s)
+        }
+        if peek() == "\"" { return .string(parseDoubleQuoted()) }
+        if peek() == "'" { return .string(parseSingleQuoted()) }
+        return .string("")
+    }
+
+    private func parseBinaryNotation() -> LLSD {
+        consume() // 'b'
+        if peekAt(0) == "6" && peekAt(1) == "4" {
+            index = text.index(index, offsetBy: 2)
+            let dataStr = parseQuotedAfterTag()
+            if let data = Data(base64Encoded: dataStr) {
                 return .binary(data)
             }
             return .binary(Data())
         }
-
-        private func parseMap(pos: inout String.Index) -> LLSD {
-            pos = text.index(after: pos) // '{'
-            var mapDict = [String: LLSD]()
-            skipWs(pos: &pos)
-            while pos < text.endIndex && text[pos] != "}" {
-                skipWs(pos: &pos)
-                guard pos < text.endIndex && text[pos] != "}" else { break }
-                let key: String
-                if text[pos] == "'" || text[pos] == "\"" {
-                    key = parseQuoted(pos: &pos)
-                } else {
-                    key = parseNumberWord(pos: &pos)
+        if peekAt(0) == "1" && peekAt(1) == "6" {
+            index = text.index(index, offsetBy: 2)
+            let dataStr = parseQuotedAfterTag()
+            var bytes = [UInt8]()
+            var idx = dataStr.startIndex
+            while idx < dataStr.endIndex {
+                let nextIdx = dataStr.index(idx, offsetBy: 2, limitedBy: dataStr.endIndex) ?? dataStr.endIndex
+                if let byte = UInt8(dataStr[idx..<nextIdx], radix: 16) {
+                    bytes.append(byte)
                 }
-                skipWs(pos: &pos)
-                if pos < text.endIndex && text[pos] == ":" { pos = text.index(after: pos) }
-                skipWs(pos: &pos)
-                let val = parseValue(pos: &pos)
-                mapDict[key] = val
-                skipWs(pos: &pos)
-                if pos < text.endIndex && text[pos] == "," { pos = text.index(after: pos) }
-                skipWs(pos: &pos)
+                idx = nextIdx
             }
-            if pos < text.endIndex { pos = text.index(after: pos) } // '}'
-            return .map(mapDict)
+            return .binary(Data(bytes))
         }
+        if peekAt(0) == "(" {
+            consume() // '('
+            let numStart = index
+            while index < text.endIndex && text[index] != ")" {
+                index = text.index(after: index)
+            }
+            let sizeStr = String(text[numStart..<index])
+            let size = Int(sizeStr) ?? 0
+            if index < text.endIndex { consume() } // ')'
+            if index < text.endIndex && (text[index] == "\"" || text[index] == "'") { consume() }
+            let end = text.index(index, offsetBy: size, limitedBy: text.endIndex) ?? text.endIndex
+            let bytes = Array(String(text[index..<end]).utf8)
+            index = end
+            if index < text.endIndex && (text[index] == "\"" || text[index] == "'") { consume() }
+            return .binary(Data(bytes))
+        }
+        return .binary(Data())
+    }
 
-        private func parseArray(pos: inout String.Index) -> LLSD {
-            pos = text.index(after: pos) // '['
-            var arr = [LLSD]()
-            skipWs(pos: &pos)
-            while pos < text.endIndex && text[pos] != "]" {
-                arr.append(parseValue(pos: &pos))
-                skipWs(pos: &pos)
-                if pos < text.endIndex && text[pos] == "," { pos = text.index(after: pos) }
-                skipWs(pos: &pos)
+    private func parseMap() -> LLSD {
+        consume() // '{'
+        var map = [String: LLSD]()
+        skipWs()
+        while index < text.endIndex && peek() != "}" {
+            skipWs()
+            var key = ""
+            if let c = peek() {
+                if c == "'" { key = parseSingleQuoted() }
+                else if c == "\"" { key = parseDoubleQuoted() }
+                else if c == "s" { key = parseSizedString().asString() }
+                else { key = parseNumberWord() }
             }
-            if pos < text.endIndex { pos = text.index(after: pos) } // ']'
-            return .array(arr)
+
+            skipWs()
+            if peek() == ":" { consume() }
+            skipWs()
+            map[key] = parseValue()
+            skipWs()
+            if peek() == "," { consume() }
+            skipWs()
         }
+        if index < text.endIndex { consume() } // '}'
+        return .map(map)
+    }
+
+    private func parseArray() -> LLSD {
+        consume() // '['
+        var arr = [LLSD]()
+        skipWs()
+        while index < text.endIndex && peek() != "]" {
+            arr.append(parseValue())
+            skipWs()
+            if peek() == "," { consume() }
+            skipWs()
+        }
+        if index < text.endIndex { consume() } // ']'
+        return .array(arr)
     }
 }

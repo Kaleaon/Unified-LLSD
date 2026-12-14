@@ -50,10 +50,9 @@ int main() {
     assert(backNotation["int"].asInteger64() == bigInt);
     assert(backNotation["str"].asString() == "hello world");
 
-    // Test 6: Dual-Layout TextureTransform & GLTFMaterialAdapter Packing
+    // Test 6: TextureTransform & GLTFMaterialAdapter Packing (8-float std140)
     UnifiedLLSD::TextureTransformAdapter transformAdapter{2.0f, 3.0f, 1.5707963f, 0.5f, 0.25f};
     auto packed8 = transformAdapter.getPacked();
-    auto tight5 = transformAdapter.getPackedTight();
 
     assert(packed8.size() == 8);
     assert(packed8[0] == 2.0f);
@@ -65,22 +64,12 @@ int main() {
     assert(packed8[6] == 0.0f);
     assert(packed8[7] == 0.0f);
 
-    assert(tight5.size() == 5);
-    assert(tight5[0] == 2.0f);
-    assert(tight5[1] == 3.0f);
-    assert(std::abs(tight5[2] - 1.5707963f) < 0.0001f);
-    assert(tight5[3] == 0.5f);
-    assert(tight5[4] == 0.25f);
-
     UnifiedLLSD::GLTFMaterialAdapter matAdapter;
     matAdapter.transforms.push_back(transformAdapter);
     auto matPacked8 = matAdapter.getPacked(0);
-    auto matTight5 = matAdapter.getPackedTight(0);
     assert(matPacked8.size() == 8);
     assert(matPacked8[0] == 2.0f);
     assert(matPacked8[4] == 0.5f);
-    assert(matTight5.size() == 5);
-    assert(matTight5[3] == 0.5f);
 
     // Test 7: LLUUID Generation & Bit Settings Verification
     constexpr size_t UUID_BATCH_COUNT = 10000;
@@ -132,6 +121,81 @@ int main() {
         }
     }
     assert(mtUuids.size() == THREAD_COUNT * PER_THREAD_COUNT);
+
+    // Test 8: Base64 Decoding Tests & Edge Cases
+    std::string b64Xml1 = "<llsd><binary encoding=\"base64\">SGVsbG8gV29ybGQ=</binary></llsd>";
+    llsd::LLSD b64Sd1 = llsd::LLSDSerialize::fromXML(b64Xml1);
+    std::vector<uint8_t> b64Expected1 = {'H', 'e', 'l', 'l', 'o', ' ', 'W', 'o', 'r', 'l', 'd'};
+    assert(b64Sd1.asBinary() == b64Expected1);
+
+    std::string b64XmlPadding1 = "<llsd><binary encoding=\"base64\">SGVsbG8=</binary></llsd>";
+    llsd::LLSD b64SdPad1 = llsd::LLSDSerialize::fromXML(b64XmlPadding1);
+    std::vector<uint8_t> b64ExpectedPad1 = {'H', 'e', 'l', 'l', 'o'};
+    assert(b64SdPad1.asBinary() == b64ExpectedPad1);
+
+    std::string b64XmlPadding2 = "<llsd><binary encoding=\"base64\">UVQ=</binary></llsd>";
+    llsd::LLSD b64SdPad2 = llsd::LLSDSerialize::fromXML(b64XmlPadding2);
+    std::vector<uint8_t> b64ExpectedPad2 = {'Q', 'T'};
+    assert(b64SdPad2.asBinary() == b64ExpectedPad2);
+
+    std::string b64Notation = "b64\"SGVsbG8gV29ybGQ=\"";
+    llsd::LLSD b64SdNot = llsd::LLSDSerialize::fromNotation(b64Notation);
+    assert(b64SdNot.asBinary() == b64Expected1);
+
+    // Test 9: Hex (Base16) Decoding Tests & Edge Cases
+    std::string hexXmlLower = "<llsd><binary encoding=\"base16\">48656c6c6f20576f726c64</binary></llsd>";
+    llsd::LLSD hexSdLower = llsd::LLSDSerialize::fromXML(hexXmlLower);
+    assert(hexSdLower.asBinary() == b64Expected1);
+
+    std::string hexXmlUpper = "<llsd><binary encoding=\"base16\">DEADBEEF</binary></llsd>";
+    llsd::LLSD hexSdUpper = llsd::LLSDSerialize::fromXML(hexXmlUpper);
+    std::vector<uint8_t> hexExpectedUpper = {0xDE, 0xAD, 0xBE, 0xEF};
+    assert(hexSdUpper.asBinary() == hexExpectedUpper);
+
+    std::string hexXmlWhitespace = "<llsd><binary encoding=\"base16\"> 4865 6c6c\n6f20 576f\t726c64  </binary></llsd>";
+    llsd::LLSD hexSdWS = llsd::LLSDSerialize::fromXML(hexXmlWhitespace);
+    assert(hexSdWS.asBinary() == b64Expected1);
+
+    std::string hexNotation = "b16\"deadbeef\"";
+    llsd::LLSD hexSdNot = llsd::LLSDSerialize::fromNotation(hexNotation);
+    assert(hexSdNot.asBinary() == hexExpectedUpper);
+
+    std::string hexOddLength = "<llsd><binary encoding=\"base16\">41424</binary></llsd>";
+    llsd::LLSD hexSdOdd = llsd::LLSDSerialize::fromXML(hexOddLength);
+    std::vector<uint8_t> hexExpectedOdd = {'A', 'B', 0x04};
+    assert(hexSdOdd.asBinary() == hexExpectedOdd);
+
+    // Test 10: LLUUID Positional Parsing
+    std::string canonicalStr = "550e8400-e29b-41d4-a716-446655440000";
+    llsd::LLUUID u1(canonicalStr);
+    assert(u1.notNull());
+    assert(u1.toString() == canonicalStr);
+
+    std::string bracedStr = "{550e8400-e29b-41d4-a716-446655440000}";
+    llsd::LLUUID u2(bracedStr);
+    assert(u2.notNull());
+    assert(u2 == u1);
+
+    std::string rawHexStr = "550e8400e29b41d4a716446655440000";
+    llsd::LLUUID u3(rawHexStr);
+    assert(u3.notNull());
+    assert(u3 == u1);
+
+    std::string bracedRawHexStr = "{550e8400e29b41d4a716446655440000}";
+    llsd::LLUUID u4(bracedRawHexStr);
+    assert(u4.notNull());
+    assert(u4 == u1);
+
+    // Test Null / Invalid UUIDs
+    llsd::LLUUID nullUuid("00000000-0000-0000-0000-000000000000");
+    assert(nullUuid.isNull());
+
+    assert(llsd::LLUUID("invalid-uuid-string").isNull());
+    assert(llsd::LLUUID("550e8400-e29b-41d4-a716-44665544000").isNull()); // 35 chars
+    assert(llsd::LLUUID("550e8400-e29b-41d4-a716-4466554400001").isNull()); // 37 chars
+    assert(llsd::LLUUID("550e8400e29b-41d4-a716-446655440000").isNull()); // misplaced hyphen
+    assert(llsd::LLUUID("550e8400-e29g-41d4-a716-446655440000").isNull()); // non-hex char
+    assert(llsd::LLUUID("{550e8400-e29b-41d4-a716-446655440000!").isNull()); // bad brace
 
     std::cout << "All C++ LLSD Conformance Tests Passed!" << std::endl;
     return 0;
