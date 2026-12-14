@@ -13,3 +13,5 @@ export class LLURI {
     return this.uri;
   }
 }
+
+export { LLURI as LLSDURI };
