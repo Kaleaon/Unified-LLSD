@@ -94,6 +94,28 @@ test('Replace outline: none rules with high-contrast focus rings', () => {
   assert.strictEqual(cleanCSS.includes(':focus-visible'), true);
 });
 
+test('Two-pass direct single-buffer binary serialization', () => {
+  const mapData = new Map<string, LLSD>();
+  mapData.set('name', new LLSD('Test Avatar 😀'));
+  mapData.set('balance', new LLSD(500n));
+  mapData.set('active', new LLSD(true));
+  mapData.set('empty_map', LLSD.emptyMap());
+  mapData.set('empty_arr', LLSD.emptyArray());
+
+  const root = new LLSD(mapData);
+  const size = LLSDSerialize.calculateBinarySize(root);
+  const bytes = LLSDSerialize.toBinary(root);
+
+  assert.strictEqual(bytes.length, size);
+
+  const back = LLSDSerialize.fromBinary(bytes);
+  assert.strictEqual(back.get('name').asString(), 'Test Avatar 😀');
+  assert.strictEqual(back.get('balance').asBigInt(), 500n);
+  assert.strictEqual(back.get('active').asBoolean(), true);
+  assert.strictEqual(back.get('empty_map').asMap().size, 0);
+  assert.strictEqual(back.get('empty_arr').asArray().length, 0);
+});
+
 test('Binary roundtrip all types', () => {
   const uuid = new LLUUID('d7be0172-11c5-4927-a0d4-123456789abc');
   const date = new LLDate(1700000000);
