@@ -7,7 +7,7 @@ pub mod uuid;
 
 pub use asset_schema_adapter::*;
 pub use date::LlDate;
-pub use llsd::Llsd;
+pub use llsd::{base64_decode, base64_encode, Llsd, DECODE_TABLE};
 pub use serialize::{
     from_binary, from_json, from_notation, from_xml, to_binary, to_json, to_notation, to_xml,
 };

@@ -13,13 +13,12 @@ import unittest
 class TestAssetSchemaConformance(unittest.TestCase):
 
     def test_texture_transform_packed_layout(self):
-        """Verify standard (8-float) and tight (5-float) texture transform packing layout."""
+        """Verify standard (8-float) texture transform packing layout."""
         scale_x, scale_y = 2.0, 3.0
         rotation = 1.5707963
         offset_x, offset_y = 0.5, 0.25
 
         expected_packed = [2.0, 3.0, 1.5707963, 0.0, 0.5, 0.25, 0.0, 0.0]
-        expected_packed_tight = [2.0, 3.0, 1.5707963, 0.5, 0.25]
 
         # Verify binary packing representation (IEEE 754 float little endian)
         packed_bytes = struct.pack("<8f", *expected_packed)
@@ -28,14 +27,6 @@ class TestAssetSchemaConformance(unittest.TestCase):
         for idx, (exp, act) in enumerate(zip(expected_packed, unpacked_floats)):
             self.assertAlmostEqual(
                 exp, act, places=5, msg=f"Mismatch at packed float index {idx}"
-            )
-
-        tight_bytes = struct.pack("<5f", *expected_packed_tight)
-        unpacked_tight = list(struct.unpack("<5f", tight_bytes))
-
-        for idx, (exp, act) in enumerate(zip(expected_packed_tight, unpacked_tight)):
-            self.assertAlmostEqual(
-                exp, act, places=5, msg=f"Mismatch at tight float index {idx}"
             )
 
         # Indices 0..1 must be scale, 2 must be rotation, 4..5 must be offset in packed layout
@@ -203,6 +194,28 @@ class TestAssetSchemaConformance(unittest.TestCase):
         self.assertIn("JOINT_SENTINEL = 0xFF", content)
         self.assertIn("class TextureTransformAdapter", content)
         self.assertIn("getLodKey", content)
+
+    def test_godot_bindings_exist(self):
+        """Verify generated Godot GDExtension bindings header file."""
+        godot_binding_path = os.path.join(
+            os.path.dirname(__file__),
+            "..",
+            "bindings",
+            "godot",
+            "GodotAssetSchemaAdapter.hpp",
+        )
+        self.assertTrue(
+            os.path.exists(godot_binding_path),
+            "Godot GDExtension bindings file must exist",
+        )
+
+        with open(godot_binding_path, "r") as f:
+            content = f.read()
+
+        self.assertIn("MAX_RIGGED_MESH_JOINTS = 256", content)
+        self.assertIn("JOINT_SENTINEL = 0xFF", content)
+        self.assertIn("GodotTextureTransformAdapter", content)
+        self.assertIn("GetLodKey", content)
 
 
 if __name__ == "__main__":

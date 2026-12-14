@@ -80,23 +80,8 @@ impl TextureTransformAdapter {
         ]
     }
 
-    pub fn get_packed_tight(&self) -> [f32; 5] {
-        [
-            self.scale_x,
-            self.scale_y,
-            self.rotation,
-            self.offset_x,
-            self.offset_y,
-        ]
-    }
-
     #[allow(non_snake_case)]
     pub fn getPacked(&self) -> [f32; 8] {
         self.get_packed()
-    }
-
-    #[allow(non_snake_case)]
-    pub fn getPackedTight(&self) -> [f32; 5] {
-        self.get_packed_tight()
     }
 }

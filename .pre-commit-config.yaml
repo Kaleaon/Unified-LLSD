@@ -40,7 +40,7 @@ repos:
       - id: prettier
         types_or: [ts, javascript, json, yaml, markdown]
 
-  # Local hooks for language targets using installed CLI toolchains (Rust, Dart, Kotlin, Swift)
+  # Local hooks for language targets using installed CLI toolchains (Rust, Dart, Kotlin, Swift) and GitHub Actions SHA pinning
   - repo: local
     hooks:
       - id: rustfmt
@@ -66,3 +66,9 @@ repos:
         entry: bash -c 'if command -v swift-format >/dev/null 2>&1; then exec swift-format lint "$@"; elif command -v swift >/dev/null 2>&1; then exec swift format lint "$@"; else exit 0; fi' --
         language: system
         files: \.swift$
+
+      - id: check-action-pinning
+        name: Check GitHub Actions SHA Pinning
+        entry: python3 -c "import json, shutil, subprocess, sys; sys.exit(0) if not shutil.which('zizmor') else None; res = subprocess.run(['zizmor', '--format', 'json', '.'], capture_output=True, text=True); findings = json.loads(res.stdout); unpinned = [f for f in findings if f.get('ident') == 'unpinned-uses']; sys.exit(1 if unpinned else 0)"
+        language: system
+        files: ^\.github/workflows/.*\.ya?ml$

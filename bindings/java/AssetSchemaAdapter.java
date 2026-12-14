@@ -35,10 +35,6 @@ public class AssetSchemaAdapter {
       return new float[] {scaleX,  scaleY,  rotation, 0.0f,
                           offsetX, offsetY, 0.0f,     0.0f};
     }
-
-    public float[] getPackedTight() {
-      return new float[] {scaleX, scaleY, rotation, offsetX, offsetY};
-    }
   }
 
   public static class GLTFMaterial {
@@ -53,13 +49,6 @@ public class AssetSchemaAdapter {
         return transforms.get(index).getPacked();
       }
       return new float[] {1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-    }
-
-    public float[] getPackedTight(int index) {
-      if (index >= 0 && index < transforms.size()) {
-        return transforms.get(index).getPackedTight();
-      }
-      return new float[] {1.0f, 1.0f, 0.0f, 0.0f, 0.0f};
     }
   }
 

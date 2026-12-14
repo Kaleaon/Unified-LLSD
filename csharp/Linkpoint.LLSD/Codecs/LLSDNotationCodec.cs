@@ -376,8 +376,7 @@ public static class LLSDNotationCodec {
       if (PeekAt(0) == '1' && PeekAt(1) == '6') {
         _pos += 2;
         string hex = ParseQuotedAfterTag();
-        return LLSDValue.FromBinary(
-            string.IsNullOrEmpty(hex) ? Array.Empty<byte>() : ParseHex(hex));
+        return LLSDValue.FromBinary(HexDecoder.Decode(hex));
       }
       if (PeekAt(0) == '(') {
         Consume(); // '('
@@ -400,17 +399,6 @@ public static class LLSDNotationCodec {
       }
 
       return LLSDValue.FromBinary(Array.Empty<byte>());
-    }
-
-    private static byte[] ParseHex(string hex) {
-      if (hex.Length % 2 != 0)
-        return Array.Empty<byte>();
-      byte[] bytes = new byte[hex.Length / 2];
-      for (int i = 0; i < bytes.Length; i++) {
-        bytes[i] = byte.Parse(hex.Substring(i * 2, 2), NumberStyles.HexNumber,
-                              CultureInfo.InvariantCulture);
-      }
-      return bytes;
     }
 
     private LLSDValue ParseMap() {
