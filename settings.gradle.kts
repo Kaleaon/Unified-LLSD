@@ -13,5 +13,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "unified-llsd"
-
-include("kotlin")
+include("unified-llsd-core", "unified-llsd-network")
