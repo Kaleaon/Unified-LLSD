@@ -1,5 +1,3 @@
-library unified_llsd;
-
 export 'llsd.dart';
 export 'llsd_serialize.dart';
 export 'lluuid.dart';
