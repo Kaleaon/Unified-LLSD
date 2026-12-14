@@ -116,33 +116,29 @@ static std::vector<uint8_t> base64_decode(const std::string &encoded_string) {
 // --- Hex helpers ---
 static std::vector<uint8_t> hex_decode(const std::string &str) {
     std::vector<uint8_t> bytes;
-    std::string clean;
-    clean.reserve(str.size());
+    bytes.reserve((str.size() + 1) / 2);
+    bool has_high = false;
+    uint8_t high = 0xFF;
     for (char c : str) {
-        if (!std::isspace(static_cast<unsigned char>(c))) {
-            clean.push_back(c);
+        if (std::isspace(static_cast<unsigned char>(c)))
+            continue;
+        uint8_t nibble = hex_index[static_cast<uint8_t>(c)];
+        if (!has_high) {
+            high = nibble;
+            has_high = true;
+        } else {
+            if (high != 0xFF && nibble != 0xFF) {
+                bytes.push_back(static_cast<uint8_t>((high << 4) | nibble));
+            } else if (high != 0xFF) {
+                bytes.push_back(high);
+            } else {
+                bytes.push_back(0);
+            }
+            has_high = false;
         }
     }
-    bytes.reserve(clean.size() / 2);
-    size_t i = 0;
-    for (; i + 1 < clean.size(); i += 2) {
-        uint8_t high = hex_index[static_cast<uint8_t>(clean[i])];
-        uint8_t low = hex_index[static_cast<uint8_t>(clean[i + 1])];
-        if (high != 0xFF && low != 0xFF) {
-            bytes.push_back(static_cast<uint8_t>((high << 4) | low));
-        } else if (high != 0xFF) {
-            bytes.push_back(high);
-        } else {
-            bytes.push_back(0);
-        }
-    }
-    if (i < clean.size()) {
-        uint8_t high = hex_index[static_cast<uint8_t>(clean[i])];
-        if (high != 0xFF) {
-            bytes.push_back(high);
-        } else {
-            bytes.push_back(0);
-        }
+    if (has_high) {
+        bytes.push_back(high != 0xFF ? high : 0);
     }
     return bytes;
 }
