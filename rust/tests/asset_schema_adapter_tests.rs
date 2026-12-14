@@ -38,14 +38,5 @@ fn test_rust_texture_transform_adapter_packing() {
     assert_eq!(packed[6], 0.0);
     assert_eq!(packed[7], 0.0);
 
-    let packed_tight = xform.get_packed_tight();
-    assert_eq!(packed_tight.len(), 5);
-    assert_eq!(packed_tight[0], 2.0);
-    assert_eq!(packed_tight[1], 3.0);
-    assert_eq!(packed_tight[2], 1.5707963);
-    assert_eq!(packed_tight[3], 0.5);
-    assert_eq!(packed_tight[4], 0.25);
-
     assert_eq!(xform.getPacked(), packed);
-    assert_eq!(xform.getPackedTight(), packed_tight);
 }

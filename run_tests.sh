@@ -19,7 +19,7 @@ echo "✓ C++ Native SDK passed!"
 echo ""
 echo "[2/7] Testing Kotlin Native SDK..."
 cd "$ROOT_DIR"
-./gradlew :kotlin:test -q
+./gradlew test -q
 echo "✓ Kotlin Native SDK passed!"
 
 echo ""

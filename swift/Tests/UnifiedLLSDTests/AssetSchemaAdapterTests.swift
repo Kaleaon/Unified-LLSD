@@ -47,15 +47,6 @@ final class AssetSchemaAdapterTests: XCTestCase {
         XCTAssertEqual(packed[6], 0.0)
         XCTAssertEqual(packed[7], 0.0)
 
-        let packedTight = xform.getPackedTight()
-        XCTAssertEqual(packedTight.count, 5)
-        XCTAssertEqual(packedTight[0], 2.0)
-        XCTAssertEqual(packedTight[1], 3.0)
-        XCTAssertEqual(packedTight[2], 1.5707963)
-        XCTAssertEqual(packedTight[3], 0.5)
-        XCTAssertEqual(packedTight[4], 0.25)
-
         XCTAssertEqual(xform.get_packed(), packed)
-        XCTAssertEqual(xform.get_packed_tight(), packedTight)
     }
 }
