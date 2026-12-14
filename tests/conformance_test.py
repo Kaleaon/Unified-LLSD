@@ -154,5 +154,27 @@ class TestAssetSchemaConformance(unittest.TestCase):
         self.assertIn("class TextureTransformAdapter", content)
         self.assertIn("getLodKey", content)
 
+    def test_godot_bindings_exist(self):
+        """Verify generated Godot GDExtension bindings header file."""
+        godot_binding_path = os.path.join(
+            os.path.dirname(__file__),
+            "..",
+            "bindings",
+            "godot",
+            "GodotAssetSchemaAdapter.hpp",
+        )
+        self.assertTrue(
+            os.path.exists(godot_binding_path),
+            "Godot GDExtension bindings file must exist",
+        )
+
+        with open(godot_binding_path, "r") as f:
+            content = f.read()
+
+        self.assertIn("MAX_RIGGED_MESH_JOINTS = 256", content)
+        self.assertIn("JOINT_SENTINEL = 0xFF", content)
+        self.assertIn("GodotTextureTransformAdapter", content)
+        self.assertIn("GetLodKey", content)
+
 if __name__ == '__main__':
     unittest.main()

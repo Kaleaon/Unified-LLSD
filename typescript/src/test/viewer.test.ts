@@ -17,7 +17,9 @@ import {
     LLSDURI,
     LLSDBinary,
     LLSDSerialize,
-    MeshAssetDecoder
+    MeshAssetDecoder,
+    PBREngine,
+    CanvasViewport
 } from '../index.js';
 
 test('AssetSchemaAdapter constants, FlatBuffers exports, and LOD mapping', () => {
@@ -347,4 +349,95 @@ test('MeshAssetDecoder convenience conversion methods and MeshBlockAdapter flat 
     const vecEnsure = MeshAssetDecoder.ensureVector3Positions(meshBlock);
     assert.equal(vecEnsure.length, 2);
     assert.ok(Math.abs(vecEnsure[0].x - 1) < 0.0001);
+});
+
+test('PBREngine Texture Matrix and Uniform Generation', () => {
+    const matrix = PBREngine.createTextureTransformMatrix(2.0, 2.0, 0, 0.1, 0.2);
+    assert.equal(matrix.length, 9);
+    assert.ok(Math.abs(matrix[0] - 2.0) < 0.0001);
+    assert.ok(Math.abs(matrix[2] - 0.1) < 0.0001);
+    assert.ok(Math.abs(matrix[5] - 0.2) < 0.0001);
+
+    const material = PBREngine.parseGLTFMaterial({
+        alphaMode: 'BLEND',
+        alphaCutoff: 0.75,
+        doubleSided: true,
+        transforms: [{ scaleX: 1.5, scaleY: 1.5 }]
+    });
+
+    assert.equal(material.alphaMode, AlphaMode.BLEND);
+    assert.equal(material.alphaCutoff, 0.75);
+    assert.equal(material.doubleSided, true);
+    assert.equal(material.transforms.length, 1);
+    assert.equal(material.transforms[0].scaleX, 1.5);
+    assert.equal(material.getPacked(0).length, 8);
+    assert.equal(material.getPackedTight(0).length, 5);
+});
+
+test('MeshAssetDecoder Binary Decompression and Vendor Extension Rejection', () => {
+    const vertexCount = 100;
+    const indexCount = 300;
+    const totalSize = 4 + (vertexCount * 6) + (vertexCount * 6) + (vertexCount * 4) + (indexCount * 2) + 6;
+    const buffer = new Uint8Array(totalSize);
+    const view = new DataView(buffer.buffer);
+
+    let cur = 0;
+    view.setUint16(cur, vertexCount, true); cur += 2;
+    view.setUint16(cur, indexCount, true); cur += 2;
+
+    for (let i = 0; i < vertexCount * 3; i++) {
+        view.setUint16(cur, 32768, true); cur += 2;
+    }
+    for (let i = 0; i < vertexCount * 3; i++) {
+        view.setUint16(cur, 65535, true); cur += 2;
+    }
+    for (let i = 0; i < vertexCount * 2; i++) {
+        view.setUint16(cur, 0, true); cur += 2;
+    }
+    for (let i = 0; i < indexCount; i++) {
+        view.setUint16(cur, i % vertexCount, true); cur += 2;
+    }
+    view.setUint16(cur, 10, true); cur += 2;
+    view.setUint16(cur, 65535, true); cur += 2;
+    view.setUint16(cur, 0xFFFF, true); cur += 2;
+
+    const decodedBlock = MeshAssetDecoder.decompressMeshBlock(buffer, DetailLevel.HIGHEST);
+    assert.ok(Array.isArray(decodedBlock.positions));
+    assert.equal(decodedBlock.positions.length, 100);
+    assert.equal(decodedBlock.indices?.length, 300);
+    assert.equal(decodedBlock.jointInfluences.length, 1);
+    assert.equal(decodedBlock.jointInfluences[0].jointIndex, 10);
+
+    assert.throws(() => {
+        MeshAssetDecoder.validateAssetData({
+            high_lod: {},
+            vendor_extension_data: { custom: true }
+        });
+    }, /Rejected non-standard vendor extension/);
+});
+
+test('CanvasViewport Plugin Context Setup, Dynamic LOD, and Lifecycle', () => {
+    const mockCanvas = {
+        width: 800,
+        height: 600,
+        getContext: (_type: string) => null
+    };
+
+    const viewport = new CanvasViewport({ canvas: mockCanvas });
+    assert.equal(viewport.isReady(), true);
+    assert.equal(viewport.isMockContext(), true);
+
+    viewport.setMeshBlock(MeshAssetDecoder.createMeshBlock(DetailLevel.HIGHEST, [], [], [], []));
+    viewport.setMeshBlock(MeshAssetDecoder.createMeshBlock(DetailLevel.MEDIUM, [], [], [], []));
+    viewport.setMeshBlock(MeshAssetDecoder.createMeshBlock(DetailLevel.LOW, [], [], [], []));
+    viewport.setMeshBlock(MeshAssetDecoder.createMeshBlock(DetailLevel.LOWEST, [], [], [], []));
+
+    assert.equal(viewport.updateCameraDistance(2.0), DetailLevel.HIGHEST);
+    assert.equal(viewport.updateCameraDistance(10.0), DetailLevel.MEDIUM);
+    assert.equal(viewport.updateCameraDistance(20.0), DetailLevel.LOW);
+    assert.equal(viewport.updateCameraDistance(40.0), DetailLevel.LOWEST);
+
+    viewport.renderFrame();
+    viewport.dispose();
+    assert.equal(viewport.isReady(), false);
 });
