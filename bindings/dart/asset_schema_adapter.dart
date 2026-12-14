@@ -7,11 +7,14 @@ enum AlphaMode {
 }
 
 enum DetailLevel {
-  highest,
-  high,
-  medium,
-  low,
-  lowest,
+  highest(0),
+  high(1),
+  medium(2),
+  low(3),
+  lowest(4);
+
+  final int code;
+  const DetailLevel(this.code);
 }
 
 const int MAX_RIGGED_MESH_JOINTS = 256;
@@ -61,10 +64,24 @@ class TextureTransformAdapter {
     return [scaleX, scaleY, rotation, 0.0, offsetX, offsetY, 0.0, 0.0];
   }
 
-  List<double> getPackedTight() {
-    return [scaleX, scaleY, rotation, offsetX, offsetY];
-  }
-
   List<double> get_packed() => getPacked();
-  List<double> get_packed_tight() => getPackedTight();
+}
+
+class Vector2 {
+  final double x;
+  final double y;
+  const Vector2(this.x, this.y);
+}
+
+class Vector3 {
+  final double x;
+  final double y;
+  final double z;
+  const Vector3(this.x, this.y, this.z);
+}
+
+class JointInfluence {
+  final int jointIndex;
+  final double weight;
+  const JointInfluence(this.jointIndex, this.weight);
 }
