@@ -34,8 +34,21 @@ export class LLSDSerialize {
     return LLSDValue.fromLLSD(CanonicalLLSDSerialize.fromNotation(notationStr));
   }
 
+  private static readonly BINARY_HEADER_BYTES = new TextEncoder().encode(
+    CanonicalLLSDSerialize.BINARY_HEADER + '\n'
+  );
+
+  public static calculateBinarySize(value: LLSDValue | LLSD | any): number {
+    return CanonicalLLSDSerialize.calculateBinarySize(unwrap(value));
+  }
+
   public static toBinary(value: LLSDValue | LLSD | any): Uint8Array {
-    return CanonicalLLSDSerialize.toBinary(unwrap(value));
+    const body = CanonicalLLSDSerialize.toBinary(unwrap(value));
+    const header = LLSDSerialize.BINARY_HEADER_BYTES;
+    const result = new Uint8Array(header.length + body.length);
+    result.set(header, 0);
+    result.set(body, header.length);
+    return result;
   }
 
   public static fromBinary(data: Uint8Array): LLSDValue {

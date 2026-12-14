@@ -5,135 +5,172 @@ import { LLURI } from './lluri.js';
 
 export class BinaryCodec {
   public static readonly binaryHeader = "<? llsd/binary ?>\n";
+  private static readonly textEncoder = new TextEncoder();
+
+  private static getUtf8ByteLength(str: string): number {
+    let len = 0;
+    for (let i = 0; i < str.length; i++) {
+      const code = str.charCodeAt(i);
+      if (code < 0x80) {
+        len += 1;
+      } else if (code < 0x800) {
+        len += 2;
+      } else if (code >= 0xD800 && code <= 0xDBFF && i + 1 < str.length && str.charCodeAt(i + 1) >= 0xDC00 && str.charCodeAt(i + 1) <= 0xDFFF) {
+        len += 4;
+        i++;
+      } else {
+        len += 3;
+      }
+    }
+    return len;
+  }
+
+  public static calculateBinarySize(sd: LLSD): number {
+    switch (sd.type) {
+      case LLSDType.Undefined:
+      case LLSDType.Boolean:
+        return 1;
+      case LLSDType.Integer:
+        return 5;
+      case LLSDType.Real:
+        return 9;
+      case LLSDType.UUID:
+        return 17;
+      case LLSDType.String:
+        return 5 + this.getUtf8ByteLength(sd.asString());
+      case LLSDType.URI:
+        return 5 + this.getUtf8ByteLength(sd.asURI().asString());
+      case LLSDType.Binary:
+        return 5 + sd.asBinary().length;
+      case LLSDType.Date:
+        return 9;
+      case LLSDType.Map: {
+        let size = 5; // '{' + uint32 count
+        sd.asMap().forEach((v, k) => {
+          size += 5 + this.getUtf8ByteLength(k);
+          size += this.calculateBinarySize(v);
+        });
+        size += 1; // '}'
+        return size;
+      }
+      case LLSDType.Array: {
+        let size = 5; // '[' + uint32 count
+        const arr = sd.asArray();
+        for (let i = 0; i < arr.length; i++) {
+          size += this.calculateBinarySize(arr[i]);
+        }
+        size += 1; // ']'
+        return size;
+      }
+      default:
+        return 1;
+    }
+  }
 
   public static encode(sd: LLSD): Uint8Array {
     return this.toBinary(sd);
   }
 
   public static toBinary(sd: LLSD): Uint8Array {
-    const chunks: Uint8Array[] = [];
-    this.writeElement(chunks, sd);
-    let totalLen = 0;
-    for (const c of chunks) totalLen += c.length;
+    const totalLen = this.calculateBinarySize(sd);
     const res = new Uint8Array(totalLen);
-    let offset = 0;
-    for (const c of chunks) {
-      res.set(c, offset);
-      offset += c.length;
-    }
+    const dv = new DataView(res.buffer, res.byteOffset, res.byteLength);
+    this.writeBinaryDirect(sd, res, dv, 0);
     return res;
   }
 
-  private static writeElement(chunks: Uint8Array[], sd: LLSD): void {
+  private static writeBinaryDirect(sd: LLSD, buffer: Uint8Array, dv: DataView, offset: number): number {
     switch (sd.type) {
       case LLSDType.Undefined:
-        chunks.push(new Uint8Array([33])); // '!'
-        break;
+        buffer[offset++] = 33; // '!'
+        return offset;
       case LLSDType.Boolean:
-        chunks.push(new Uint8Array([sd.asBoolean() ? 49 : 48])); // '1' or '0'
-        break;
-      case LLSDType.Integer: {
-        const buf = new Uint8Array(5);
-        buf[0] = 105; // 'i'
-        const dv = new DataView(buf.buffer, 1, 4);
-        dv.setInt32(0, sd.asInteger(), false); // Big endian
-        chunks.push(buf);
-        break;
-      }
-      case LLSDType.Real: {
-        const buf = new Uint8Array(9);
-        buf[0] = 114; // 'r'
-        const dv = new DataView(buf.buffer, 1, 8);
-        dv.setFloat64(0, sd.asReal(), false); // Big endian
-        chunks.push(buf);
-        break;
-      }
+        buffer[offset++] = sd.asBoolean() ? 49 : 48; // '1' or '0'
+        return offset;
+      case LLSDType.Integer:
+        buffer[offset++] = 105; // 'i'
+        dv.setInt32(offset, sd.asInteger(), false); // Big endian
+        return offset + 4;
+      case LLSDType.Real:
+        buffer[offset++] = 114; // 'r'
+        dv.setFloat64(offset, sd.asReal(), false); // Big endian
+        return offset + 8;
+      case LLSDType.UUID:
+        buffer[offset++] = 117; // 'u'
+        buffer.set(sd.asUUID().bytes, offset);
+        return offset + 16;
       case LLSDType.String: {
-        const strBytes = Buffer.from(sd.asString(), 'utf-8');
-        const buf = new Uint8Array(5 + strBytes.length);
-        buf[0] = 115; // 's'
-        const dv = new DataView(buf.buffer, 1, 4);
-        dv.setUint32(0, strBytes.length, false); // Big endian
-        buf.set(strBytes, 5);
-        chunks.push(buf);
-        break;
-      }
-      case LLSDType.UUID: {
-        const buf = new Uint8Array(17);
-        buf[0] = 117; // 'u'
-        buf.set(sd.asUUID().bytes, 1);
-        chunks.push(buf);
-        break;
-      }
-      case LLSDType.Date: {
-        const buf = new Uint8Array(9);
-        buf[0] = 100; // 'd'
-        const dv = new DataView(buf.buffer, 1, 8);
-        dv.setFloat64(0, sd.asDate().secondsSinceEpoch, true); // Date is LE!
-        chunks.push(buf);
-        break;
+        buffer[offset++] = 115; // 's'
+        const s = sd.asString();
+        const strLen = this.getUtf8ByteLength(s);
+        dv.setUint32(offset, strLen, false); // Big endian
+        offset += 4;
+        if (strLen > 0) {
+          this.textEncoder.encodeInto(s, buffer.subarray(offset, offset + strLen));
+          offset += strLen;
+        }
+        return offset;
       }
       case LLSDType.URI: {
-        const uriBytes = Buffer.from(sd.asURI().asString(), 'utf-8');
-        const buf = new Uint8Array(5 + uriBytes.length);
-        buf[0] = 108; // 'l'
-        const dv = new DataView(buf.buffer, 1, 4);
-        dv.setUint32(0, uriBytes.length, false); // Big endian
-        buf.set(uriBytes, 5);
-        chunks.push(buf);
-        break;
+        buffer[offset++] = 108; // 'l'
+        const uriStr = sd.asURI().asString();
+        const uriLen = this.getUtf8ByteLength(uriStr);
+        dv.setUint32(offset, uriLen, false); // Big endian
+        offset += 4;
+        if (uriLen > 0) {
+          this.textEncoder.encodeInto(uriStr, buffer.subarray(offset, offset + uriLen));
+          offset += uriLen;
+        }
+        return offset;
       }
       case LLSDType.Binary: {
+        buffer[offset++] = 98; // 'b'
         const bin = sd.asBinary();
-        const buf = new Uint8Array(5 + bin.length);
-        buf[0] = 98; // 'b'
-        const dv = new DataView(buf.buffer, 1, 4);
-        dv.setUint32(0, bin.length, false); // Big endian
-        buf.set(bin, 5);
-        chunks.push(buf);
-        break;
-      }
-      case LLSDType.Map: {
-        const map = sd.asMap();
-        const header = new Uint8Array(5);
-        header[0] = 123; // '{'
-        const dv = new DataView(header.buffer, 1, 4);
-        dv.setUint32(0, map.size, false);
-        chunks.push(header);
-
-        for (const [key, val] of map.entries()) {
-          const kBytes = Buffer.from(key, 'utf-8');
-          const kHeader = new Uint8Array(5 + kBytes.length);
-          kHeader[0] = 107; // 'k'
-          const kDv = new DataView(kHeader.buffer, 1, 4);
-          kDv.setUint32(0, kBytes.length, false);
-          kHeader.set(kBytes, 5);
-          chunks.push(kHeader);
-
-          this.writeElement(chunks, val);
+        dv.setUint32(offset, bin.length, false); // Big endian
+        offset += 4;
+        if (bin.length > 0) {
+          buffer.set(bin, offset);
+          offset += bin.length;
         }
-
-        chunks.push(new Uint8Array([125])); // '}'
-        break;
+        return offset;
+      }
+      case LLSDType.Date:
+        buffer[offset++] = 100; // 'd'
+        dv.setFloat64(offset, sd.asDate().secondsSinceEpoch, true); // Date is LE!
+        return offset + 8;
+      case LLSDType.Map: {
+        buffer[offset++] = 123; // '{'
+        const map = sd.asMap();
+        dv.setUint32(offset, map.size, false);
+        offset += 4;
+        map.forEach((v, k) => {
+          buffer[offset++] = 107; // 'k'
+          const keyLen = this.getUtf8ByteLength(k);
+          dv.setUint32(offset, keyLen, false);
+          offset += 4;
+          if (keyLen > 0) {
+            this.textEncoder.encodeInto(k, buffer.subarray(offset, offset + keyLen));
+            offset += keyLen;
+          }
+          offset = this.writeBinaryDirect(v, buffer, dv, offset);
+        });
+        buffer[offset++] = 125; // '}'
+        return offset;
       }
       case LLSDType.Array: {
+        buffer[offset++] = 91; // '['
         const arr = sd.asArray();
-        const header = new Uint8Array(5);
-        header[0] = 91; // '['
-        const dv = new DataView(header.buffer, 1, 4);
-        dv.setUint32(0, arr.length, false);
-        chunks.push(header);
-
-        for (const item of arr) {
-          this.writeElement(chunks, item);
+        dv.setUint32(offset, arr.length, false);
+        offset += 4;
+        for (let i = 0; i < arr.length; i++) {
+          offset = this.writeBinaryDirect(arr[i], buffer, dv, offset);
         }
-
-        chunks.push(new Uint8Array([93])); // ']'
-        break;
+        buffer[offset++] = 93; // ']'
+        return offset;
       }
       default:
-        chunks.push(new Uint8Array([33]));
-        break;
+        buffer[offset++] = 33; // '!'
+        return offset;
     }
   }
 

@@ -86,6 +86,11 @@ export class LLSDSerialize {
   }
 
   // --- Binary ---
+  public static calculateBinarySize(sd: LLSD | any): number {
+    const llsd = sd instanceof LLSD ? sd : new LLSD(sd);
+    return BinaryCodec.calculateBinarySize(llsd);
+  }
+
   public static toBinary(sd: LLSD | any): Uint8Array {
     const llsd = sd instanceof LLSD ? sd : new LLSD(sd);
     return BinaryCodec.toBinary(llsd);
