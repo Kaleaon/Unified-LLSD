@@ -89,15 +89,45 @@ export class TextureTransformAdapter {
   }
 }
 
-export interface Vector2 {
+export interface Vector2Like {
   x: number;
   y: number;
 }
 
-export interface Vector3 {
+export class Vector2 implements Vector2Like {
+  public x: number;
+  public y: number;
+
+  constructor(x: number = 0, y: number = 0) {
+    this.x = x;
+    this.y = y;
+  }
+
+  public getPacked(): Float32Array {
+    return new Float32Array([this.x, this.y]);
+  }
+}
+
+export interface Vector3Like {
   x: number;
   y: number;
   z: number;
+}
+
+export class Vector3 implements Vector3Like {
+  public x: number;
+  public y: number;
+  public z: number;
+
+  constructor(x: number = 0, y: number = 0, z: number = 0) {
+    this.x = x;
+    this.y = y;
+    this.z = z;
+  }
+
+  public getPacked(): Float32Array {
+    return new Float32Array([this.x, this.y, this.z]);
+  }
 }
 
 export interface TextureTransform {
@@ -106,11 +136,38 @@ export interface TextureTransform {
   readonly rotation?: number;
 }
 
-export interface JointInfluence {
+export interface JointInfluenceLike {
   jointIndex: number;
   weight: number;
   jointName?: string;
   ariaLabel?: string;
+}
+
+export class JointInfluence implements JointInfluenceLike {
+  public jointIndex: number;
+  public weight: number;
+  public jointName?: string;
+  public ariaLabel?: string;
+
+  constructor(
+    jointIndex: number = 0,
+    weight: number = 0.0,
+    jointName?: string,
+    ariaLabel?: string,
+  ) {
+    this.jointIndex = jointIndex;
+    this.weight = weight;
+    if (jointName !== undefined) {
+      this.jointName = jointName;
+    }
+    if (ariaLabel !== undefined) {
+      this.ariaLabel = ariaLabel;
+    }
+  }
+
+  public getPacked(): Float32Array {
+    return new Float32Array([this.jointIndex, this.weight]);
+  }
 }
 
 export class GLTFMaterialAdapter {
@@ -142,6 +199,19 @@ export class GLTFMaterialAdapter {
     }
     return new Float32Array([1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
   }
+
+  public getPackedTransforms(): Float32Array {
+    let totalLen = 0;
+    const packedList = this.transforms.map((t) => t.getPacked());
+    for (const p of packedList) totalLen += p.length;
+    const result = new Float32Array(totalLen);
+    let offset = 0;
+    for (const p of packedList) {
+      result.set(p, offset);
+      offset += p.length;
+    }
+    return result;
+  }
 }
 
 export interface LodThresholdsAdapter {
@@ -154,9 +224,9 @@ export interface LodThresholdsAdapter {
 export interface SubmeshMaterialAdapter {
   materialIndex: number;
   indices: number[];
-  positions: number[] | Vector3[] | Float32Array;
-  normals: number[] | Vector3[] | Float32Array;
-  texCoords: number[] | Vector2[] | Float32Array;
+  positions: number[] | (Vector3 | Vector3Like)[] | Float32Array;
+  normals: number[] | (Vector3 | Vector3Like)[] | Float32Array;
+  texCoords: number[] | (Vector2 | Vector2Like)[] | Float32Array;
   jointInfluences?: JointInfluence[];
   joints?: number[];
   jointWeights?: number[];
@@ -174,22 +244,125 @@ export interface PreprocessedMeshPayloadAdapter {
   metadata?: any;
 }
 
-export interface MeshBlockAdapter {
-  lod: DetailLevel;
-  lodKey: string;
-  positions: Vector3[] | Float32Array;
-  normals: Vector3[] | Float32Array;
-  texCoords: Vector2[] | Float32Array;
-  jointInfluences: JointInfluence[];
-  positionsFlat?: Float32Array;
-  normalsFlat?: Float32Array;
-  texCoordsFlat?: Float32Array;
-  submeshMaterials?: SubmeshMaterialAdapter[];
-  thresholds?: LodThresholdsAdapter;
-  indices?: number[];
-  positionArray?: Float32Array;
-  normalArray?: Float32Array;
-  texCoordArray?: Float32Array;
-  indexArray?: Uint16Array | Uint32Array;
-  accessibilityProps?: IAccessibleControlProps;
+export class MeshBlockAdapter {
+  public lod: DetailLevel;
+  public lodKey: string;
+  public positions: (Vector3 | Vector3Like)[] | Float32Array;
+  public normals: (Vector3 | Vector3Like)[] | Float32Array;
+  public texCoords: (Vector2 | Vector2Like)[] | Float32Array;
+  public jointInfluences: JointInfluence[];
+  public positionsFlat?: Float32Array;
+  public normalsFlat?: Float32Array;
+  public texCoordsFlat?: Float32Array;
+  public submeshMaterials?: SubmeshMaterialAdapter[];
+  public thresholds?: LodThresholdsAdapter;
+  public indices?: number[];
+  public positionArray?: Float32Array;
+  public normalArray?: Float32Array;
+  public texCoordArray?: Float32Array;
+  public indexArray?: Uint16Array | Uint32Array;
+  public accessibilityProps?: IAccessibleControlProps;
+
+  constructor(
+    lod: DetailLevel = DetailLevel.HIGHEST,
+    positions: (Vector3 | Vector3Like)[] | Float32Array = [],
+    normals: (Vector3 | Vector3Like)[] | Float32Array = [],
+    texCoords: (Vector2 | Vector2Like)[] | Float32Array = [],
+    jointInfluences: (JointInfluence | JointInfluenceLike)[] = [],
+    lodKey?: string,
+    positionsFlat?: Float32Array,
+    normalsFlat?: Float32Array,
+    texCoordsFlat?: Float32Array,
+    accessibilityProps?: IAccessibleControlProps,
+    indices?: number[],
+    positionArray?: Float32Array,
+    normalArray?: Float32Array,
+    texCoordArray?: Float32Array,
+    indexArray?: Uint16Array | Uint32Array,
+    submeshMaterials?: SubmeshMaterialAdapter[],
+    thresholds?: LodThresholdsAdapter,
+  ) {
+    this.lod = lod;
+    this.lodKey = lodKey ?? AssetSchemaConstants.getLodKey(lod);
+    this.positions = positions;
+    this.normals = normals;
+    this.texCoords = texCoords;
+    this.jointInfluences = jointInfluences.map((j) =>
+      j instanceof JointInfluence
+        ? j
+        : new JointInfluence(j.jointIndex, j.weight, j.jointName, j.ariaLabel),
+    );
+    this.positionsFlat = positionsFlat;
+    this.normalsFlat = normalsFlat;
+    this.texCoordsFlat = texCoordsFlat;
+    if (accessibilityProps !== undefined) {
+      this.accessibilityProps = accessibilityProps;
+    }
+    if (indices !== undefined) {
+      this.indices = indices;
+    }
+    if (positionArray !== undefined) {
+      this.positionArray = positionArray;
+    }
+    if (normalArray !== undefined) {
+      this.normalArray = normalArray;
+    }
+    if (texCoordArray !== undefined) {
+      this.texCoordArray = texCoordArray;
+    }
+    if (indexArray !== undefined) {
+      this.indexArray = indexArray;
+    }
+    if (submeshMaterials !== undefined) {
+      this.submeshMaterials = submeshMaterials;
+    }
+    if (thresholds !== undefined) {
+      this.thresholds = thresholds;
+    }
+  }
+
+  public getPackedPositions(): Float32Array {
+    if (this.positionsFlat) return this.positionsFlat;
+    if (this.positionArray) return this.positionArray;
+    if (this.positions instanceof Float32Array) return this.positions;
+    const result = new Float32Array(this.positions.length * 3);
+    this.positions.forEach((p, i) => {
+      const packed =
+        typeof (p as any).getPacked === "function"
+          ? (p as Vector3).getPacked()
+          : [p.x, p.y, p.z];
+      result.set(packed, i * 3);
+    });
+    return result;
+  }
+
+  public getPackedNormals(): Float32Array {
+    if (this.normalsFlat) return this.normalsFlat;
+    if (this.normalArray) return this.normalArray;
+    if (this.normals instanceof Float32Array) return this.normals;
+    const result = new Float32Array(this.normals.length * 3);
+    this.normals.forEach((n, i) => {
+      const packed =
+        typeof (n as any).getPacked === "function"
+          ? (n as Vector3).getPacked()
+          : [n.x, n.y, n.z];
+      result.set(packed, i * 3);
+    });
+    return result;
+  }
+
+  public getPackedTexCoords(): Float32Array {
+    if (this.texCoordsFlat) return this.texCoordsFlat;
+    if (this.texCoordArray) return this.texCoordArray;
+    if (this.texCoords instanceof Float32Array) return this.texCoords;
+    const result = new Float32Array(this.texCoords.length * 2);
+    this.texCoords.forEach((t, i) => {
+      const packed =
+        typeof (t as any).getPacked === "function"
+          ? (t as Vector2).getPacked()
+          : [t.x, t.y];
+      result.set(packed, i * 2);
+    });
+    return result;
+  }
 }

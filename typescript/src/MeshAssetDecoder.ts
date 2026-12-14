@@ -7,8 +7,11 @@ import {
   AssetSchemaConstants,
   TextureTransformAdapter,
   JointInfluence,
+  JointInfluenceLike,
   Vector2,
+  Vector2Like,
   Vector3,
+  Vector3Like,
   MeshBlockAdapter,
   GLTFMaterialAdapter,
   AlphaMode,
@@ -27,7 +30,7 @@ export interface MeshBounds {
 }
 
 function parseDomain3(
-  domain: Vector3 | number[] | number | undefined,
+  domain: Vector3 | Vector3Like | number[] | number | undefined,
   defaultVal: [number, number, number],
 ): [number, number, number] {
   if (domain === undefined || domain === null) return defaultVal;
@@ -47,7 +50,7 @@ function parseDomain3(
 }
 
 function parseDomain2(
-  domain: Vector2 | number[] | number | undefined,
+  domain: Vector2 | Vector2Like | number[] | number | undefined,
   defaultVal: [number, number],
 ): [number, number] {
   if (domain === undefined || domain === null) return defaultVal;
@@ -246,8 +249,8 @@ export class MeshAssetDecoder {
   public static dequantizePositionsToTypedArray(
     buffer: Uint8Array,
     count: number,
-    minDomain?: Vector3 | number[] | number,
-    maxDomain?: Vector3 | number[] | number,
+    minDomain?: Vector3 | Vector3Like | number[] | number,
+    maxDomain?: Vector3 | Vector3Like | number[] | number,
     offset: number = 0,
     bitsPerComponent: number = 16,
     out?: Float32Array,
@@ -272,8 +275,8 @@ export class MeshAssetDecoder {
   public static dequantizeNormalsToTypedArray(
     buffer: Uint8Array,
     count: number,
-    minDomain?: Vector3 | number[] | number,
-    maxDomain?: Vector3 | number[] | number,
+    minDomain?: Vector3 | Vector3Like | number[] | number,
+    maxDomain?: Vector3 | Vector3Like | number[] | number,
     offset: number = 0,
     bitsPerComponent: number = 16,
     out?: Float32Array,
@@ -298,8 +301,8 @@ export class MeshAssetDecoder {
   public static dequantizeTexCoordsToTypedArray(
     buffer: Uint8Array,
     count: number,
-    minDomain?: Vector2 | number[] | number,
-    maxDomain?: Vector2 | number[] | number,
+    minDomain?: Vector2 | Vector2Like | number[] | number,
+    maxDomain?: Vector2 | Vector2Like | number[] | number,
     offset: number = 0,
     bitsPerComponent: number = 16,
     out?: Float32Array,
@@ -326,7 +329,7 @@ export class MeshAssetDecoder {
     const result: Vector3[] = new Array(len);
     for (let i = 0; i < len; i++) {
       const idx = i * 3;
-      result[i] = { x: flat[idx], y: flat[idx + 1], z: flat[idx + 2] };
+      result[i] = new Vector3(flat[idx], flat[idx + 1], flat[idx + 2]);
     }
     return result;
   }
@@ -335,7 +338,7 @@ export class MeshAssetDecoder {
    * Conversion method: Vector3[] array to Flat Float32Array.
    */
   public static vector3ArrayToFlat(
-    vectors: Vector3[],
+    vectors: (Vector3 | Vector3Like)[],
     out?: Float32Array,
   ): Float32Array {
     const total = vectors.length * 3;
@@ -358,7 +361,7 @@ export class MeshAssetDecoder {
     const result: Vector2[] = new Array(len);
     for (let i = 0; i < len; i++) {
       const idx = i * 2;
-      result[i] = { x: flat[idx], y: flat[idx + 1] };
+      result[i] = new Vector2(flat[idx], flat[idx + 1]);
     }
     return result;
   }
@@ -367,7 +370,7 @@ export class MeshAssetDecoder {
    * Conversion method: Vector2[] array to Flat Float32Array.
    */
   public static vector2ArrayToFlat(
-    vectors: Vector2[],
+    vectors: (Vector2 | Vector2Like)[],
     out?: Float32Array,
   ): Float32Array {
     const total = vectors.length * 2;
@@ -388,7 +391,11 @@ export class MeshAssetDecoder {
   }
 
   public static ensureVector3Positions(meshBlock: MeshBlockAdapter): Vector3[] {
-    if (Array.isArray(meshBlock.positions)) return meshBlock.positions;
+    if (Array.isArray(meshBlock.positions)) {
+      return meshBlock.positions.map((p) =>
+        p instanceof Vector3 ? p : new Vector3(p.x, p.y, p.z),
+      );
+    }
     return MeshAssetDecoder.flatToVector3Array(meshBlock.positions);
   }
 
@@ -399,7 +406,11 @@ export class MeshAssetDecoder {
   }
 
   public static ensureVector3Normals(meshBlock: MeshBlockAdapter): Vector3[] {
-    if (Array.isArray(meshBlock.normals)) return meshBlock.normals;
+    if (Array.isArray(meshBlock.normals)) {
+      return meshBlock.normals.map((n) =>
+        n instanceof Vector3 ? n : new Vector3(n.x, n.y, n.z),
+      );
+    }
     return MeshAssetDecoder.flatToVector3Array(meshBlock.normals);
   }
 
@@ -410,7 +421,11 @@ export class MeshAssetDecoder {
   }
 
   public static ensureVector2TexCoords(meshBlock: MeshBlockAdapter): Vector2[] {
-    if (Array.isArray(meshBlock.texCoords)) return meshBlock.texCoords;
+    if (Array.isArray(meshBlock.texCoords)) {
+      return meshBlock.texCoords.map((t) =>
+        t instanceof Vector2 ? t : new Vector2(t.x, t.y),
+      );
+    }
     return MeshAssetDecoder.flatToVector2Array(meshBlock.texCoords);
   }
 
@@ -438,22 +453,14 @@ export class MeshAssetDecoder {
   ): JointInfluence {
     const resolvedLabel =
       ariaLabel || MeshAssetDecoder.getJointAriaLabel(jointIndex, jointName);
-    const influence: JointInfluence = {
-      jointIndex,
-      weight,
-      ariaLabel: resolvedLabel,
-    };
-    if (jointName !== undefined) {
-      influence.jointName = jointName;
-    }
-    return influence;
+    return new JointInfluence(jointIndex, weight, jointName, resolvedLabel);
   }
 
   /**
    * Annotate joint influences array with joint names and accessible ARIA labels.
    */
   public static decorateJointInfluences(
-    influences: JointInfluence[],
+    influences: (JointInfluence | JointInfluenceLike)[],
     jointNames?: Record<number, string> | string[],
   ): JointInfluence[] {
     return influences.map((inf) => {
@@ -550,7 +557,7 @@ export class MeshAssetDecoder {
       const y = minPos[1] + (u16Y / 65535.0) * rangeY;
       const z = minPos[2] + (u16Z / 65535.0) * rangeZ;
 
-      positions[i] = { x, y, z };
+      positions[i] = new Vector3(x, y, z);
       const idx = i * 3;
       positionArray[idx] = x;
       positionArray[idx + 1] = y;
@@ -584,7 +591,7 @@ export class MeshAssetDecoder {
       const y = -1.0 + (u16Y / 65535.0) * 2.0;
       const z = -1.0 + (u16Z / 65535.0) * 2.0;
 
-      normals[i] = { x, y, z };
+      normals[i] = new Vector3(x, y, z);
       const idx = i * 3;
       normalArray[idx] = x;
       normalArray[idx + 1] = y;
@@ -619,7 +626,7 @@ export class MeshAssetDecoder {
       const u = minUV[0] + (u16U / 65535.0) * rangeU;
       const v = minUV[1] + (u16V / 65535.0) * rangeV;
 
-      texCoords[i] = { x: u, y: v };
+      texCoords[i] = new Vector2(u, v);
       const idx = i * 2;
       texCoordArray[idx] = u;
       texCoordArray[idx + 1] = v;
@@ -705,22 +712,23 @@ export class MeshAssetDecoder {
       jointInfluences = jointRes.jointInfluences;
     }
 
-    return {
+    return new MeshBlockAdapter(
       lod,
-      lodKey: MeshAssetDecoder.getLodKey(lod),
-      positions: posRes.positions,
-      normals: normRes.normals,
-      texCoords: uvRes.texCoords,
+      posRes.positions,
+      normRes.normals,
+      uvRes.texCoords,
       jointInfluences,
-      positionsFlat: posRes.positionArray,
-      normalsFlat: normRes.normalArray,
-      texCoordsFlat: uvRes.texCoordArray,
-      indices: idxRes.indices,
-      positionArray: posRes.positionArray,
-      normalArray: normRes.normalArray,
-      texCoordArray: uvRes.texCoordArray,
-      indexArray: idxRes.indexArray,
-    };
+      MeshAssetDecoder.getLodKey(lod),
+      posRes.positionArray,
+      normRes.normalArray,
+      uvRes.texCoordArray,
+      undefined,
+      idxRes.indices,
+      posRes.positionArray,
+      normRes.normalArray,
+      uvRes.texCoordArray,
+      idxRes.indexArray,
+    );
   }
 
   /**
@@ -846,10 +854,10 @@ export class MeshAssetDecoder {
    */
   public static createMeshBlock(
     lod: DetailLevel,
-    positions: Vector3[] | Float32Array,
-    normals: Vector3[] | Float32Array,
-    texCoords: Vector2[] | Float32Array,
-    jointInfluences: JointInfluence[],
+    positions: (Vector3 | Vector3Like)[] | Float32Array = [],
+    normals: (Vector3 | Vector3Like)[] | Float32Array = [],
+    texCoords: (Vector2 | Vector2Like)[] | Float32Array = [],
+    jointInfluences: (JointInfluence | JointInfluenceLike)[] = [],
     jointNames?: Record<number, string> | string[],
     accessibilityProps?: IAccessibleControlProps,
   ): MeshBlockAdapter {
@@ -870,17 +878,17 @@ export class MeshAssetDecoder {
       jointNames,
     );
 
-    return {
+    return new MeshBlockAdapter(
       lod,
-      lodKey: MeshAssetDecoder.getLodKey(lod),
       positions,
       normals,
       texCoords,
-      jointInfluences: decoratedInfluences,
+      decoratedInfluences,
+      MeshAssetDecoder.getLodKey(lod),
       positionsFlat,
       normalsFlat,
       texCoordsFlat,
-      ...(accessibilityProps ? { accessibilityProps } : {}),
-    };
+      accessibilityProps,
+    );
   }
 }
