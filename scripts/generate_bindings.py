@@ -565,6 +565,11 @@ export interface MeshBlockAdapter {
     positionsFlat?: Float32Array;
     normalsFlat?: Float32Array;
     texCoordsFlat?: Float32Array;
+    indices?: number[];
+    positionArray?: Float32Array;
+    normalArray?: Float32Array;
+    texCoordArray?: Float32Array;
+    indexArray?: Uint16Array | Uint32Array;
 }
 """
     out_dir = REPO_ROOT / "bindings" / "typescript"
