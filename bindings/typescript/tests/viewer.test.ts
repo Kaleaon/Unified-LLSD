@@ -14,7 +14,9 @@ import {
     LLSDURI,
     LLSDBinary,
     LLSDSerialize,
-    MeshAssetDecoder
+    MeshAssetDecoder,
+    PBREngine,
+    CanvasViewport
 } from '../index.js';
 
 test('AssetSchemaAdapter constants and LOD mapping', () => {
@@ -28,7 +30,7 @@ test('AssetSchemaAdapter constants and LOD mapping', () => {
     assert.equal(AssetSchemaConstants.getLodKey(DetailLevel.LOWEST), 'lowest_lod');
 });
 
-test('TextureTransformAdapter Float32Array packing', () => {
+test('TextureTransformAdapter Float32Array packing and accessible labels', () => {
     const transform = new TextureTransformAdapter(2.0, 3.0, 1.5707963, 0.5, 0.25);
 
     const packed = transform.getPacked();
@@ -49,6 +51,16 @@ test('TextureTransformAdapter Float32Array packing', () => {
     assert.ok(Math.abs(tight[2] - 1.5707963) < 0.0001);
     assert.equal(tight[3], 0.5);
     assert.equal(tight[4], 0.25);
+
+    // Assert accessible label metadata and helpers
+    assert.ok(transform.getAriaLabel().length > 0);
+    assert.equal(transform.getAriaLabel(), 'Texture Transform (Scale: 2x3, Offset: 0.5,0.25, Rotation: 1.5707963)');
+    assert.equal(transform.getControlAriaLabel('Scale X'), 'Texture Transform (Scale: 2x3, Offset: 0.5,0.25, Rotation: 1.5707963) - Scale X');
+
+    const customTransform = new TextureTransformAdapter(1.0, 1.0, 0.0, 0.0, 0.0, 'Base Diffuse Transform');
+    assert.equal(customTransform.ariaLabel, 'Base Diffuse Transform');
+    assert.equal(customTransform.getAriaLabel(), 'Base Diffuse Transform');
+    assert.equal(customTransform.getControlAriaLabel('Rotation'), 'Base Diffuse Transform - Rotation');
 });
 
 test('GLTFMaterialAdapter Float32Array packing', () => {
@@ -227,8 +239,39 @@ test('MeshAssetDecoder Joint Influence Parsing and Sentinel Support', () => {
     const result = MeshAssetDecoder.parseJointInfluences(mockBuffer);
     assert.equal(result.jointInfluences.length, 2);
     assert.equal(result.jointInfluences[0].jointIndex, 0);
+    assert.equal(result.jointInfluences[0].ariaLabel, 'Joint 0'); // Default structured fallback label
     assert.equal(result.jointInfluences[1].jointIndex, 255); // Successfully parsed joint 255!
+    assert.equal(result.jointInfluences[1].ariaLabel, 'Joint 255');
     assert.ok(Math.abs(result.jointInfluences[1].weight - 1.0) < 0.01);
+
+    // Parsing with explicit joint names map
+    const namedResult = MeshAssetDecoder.parseJointInfluences(mockBuffer, 0, { 0: 'mPelvis', 255: 'mAnkleLeft' });
+    assert.equal(namedResult.jointInfluences[0].jointName, 'mPelvis');
+    assert.equal(namedResult.jointInfluences[0].ariaLabel, 'mPelvis');
+    assert.equal(namedResult.jointInfluences[1].jointName, 'mAnkleLeft');
+    assert.equal(namedResult.jointInfluences[1].ariaLabel, 'mAnkleLeft');
+});
+
+test('MeshAssetDecoder Joint Accessibility Metadata & MeshBlock Adapter', () => {
+    assert.equal(MeshAssetDecoder.getJointAriaLabel(5), 'Joint 5');
+    assert.equal(MeshAssetDecoder.getJointAriaLabel(5, 'mChest'), 'mChest');
+    assert.equal(MeshAssetDecoder.getJointAriaLabel(5, '  '), 'Joint 5');
+
+    const meshBlock = MeshAssetDecoder.createMeshBlock(
+        DetailLevel.HIGH,
+        [{ x: 0, y: 0, z: 0 }],
+        [{ x: 0, y: 1, z: 0 }],
+        [{ x: 0, y: 0 }],
+        [
+            { jointIndex: 2, weight: 0.8 },
+            { jointIndex: 12, weight: 0.2, jointName: 'mHead' }
+        ]
+    );
+
+    assert.equal(meshBlock.jointInfluences.length, 2);
+    assert.equal(meshBlock.jointInfluences[0].ariaLabel, 'Joint 2');
+    assert.equal(meshBlock.jointInfluences[1].jointName, 'mHead');
+    assert.equal(meshBlock.jointInfluences[1].ariaLabel, 'mHead');
 });
 
 test('LLSD XML Hoisted Regex and Nested Structure Parsing', () => {
@@ -448,4 +491,137 @@ test('Benchmark: Float32Array dequantization reduces heap allocations by over 90
         typedAllocated <= legacyAllocated * 0.10 || typedAllocated < 100000,
         `TypedArray heap allocation (${typedAllocated} bytes) should be < 10% of legacy object array allocation (${legacyAllocated} bytes)`
     );
+});
+
+test('PBREngine Texture Matrix and Uniform Generation', () => {
+    const matrix = PBREngine.createTextureTransformMatrix(2.0, 2.0, 0, 0.1, 0.2);
+    assert.equal(matrix.length, 9);
+    assert.ok(Math.abs(matrix[0] - 2.0) < 0.0001);
+    assert.ok(Math.abs(matrix[2] - 0.1) < 0.0001);
+    assert.ok(Math.abs(matrix[5] - 0.2) < 0.0001);
+
+    const material = PBREngine.parseGLTFMaterial({
+        alphaMode: 'BLEND',
+        alphaCutoff: 0.75,
+        doubleSided: true,
+        transforms: [{ scaleX: 1.5, scaleY: 1.5 }]
+    });
+
+    assert.equal(material.alphaMode, AlphaMode.BLEND);
+    assert.equal(material.alphaCutoff, 0.75);
+    assert.equal(material.doubleSided, true);
+    assert.equal(material.transforms.length, 1);
+    assert.equal(material.transforms[0].scaleX, 1.5);
+    assert.equal(material.getPacked(0).length, 8);
+    assert.equal(material.getPackedTight(0).length, 5);
+});
+
+test('MeshAssetDecoder Binary Decompression and Sub-5ms Performance', () => {
+    const vertexCount = 100;
+    const indexCount = 300;
+    // Header (4 bytes) + Pos (100*6) + Norm (100*6) + UV (100*4) + Idx (300*2) + Joint (4 bytes) + Sentinel (2 bytes)
+    const totalSize = 4 + (vertexCount * 6) + (vertexCount * 6) + (vertexCount * 4) + (indexCount * 2) + 6;
+    const buffer = new Uint8Array(totalSize);
+    const view = new DataView(buffer.buffer);
+
+    let cur = 0;
+    view.setUint16(cur, vertexCount, true); cur += 2;
+    view.setUint16(cur, indexCount, true); cur += 2;
+
+    // Fill mock 16-bit positions
+    for (let i = 0; i < vertexCount * 3; i++) {
+        view.setUint16(cur, 32768, true); cur += 2; // Midpoint
+    }
+    // Fill mock 16-bit normals
+    for (let i = 0; i < vertexCount * 3; i++) {
+        view.setUint16(cur, 65535, true); cur += 2; // +1.0
+    }
+    // Fill mock 16-bit UVs
+    for (let i = 0; i < vertexCount * 2; i++) {
+        view.setUint16(cur, 0, true); cur += 2; // 0.0
+    }
+    // Fill mock indices
+    for (let i = 0; i < indexCount; i++) {
+        view.setUint16(cur, i % vertexCount, true); cur += 2;
+    }
+    // Joint influence (uint16 LE joint index 10 + uint16 LE weight 65535 + 0xFFFF sentinel)
+    view.setUint16(cur, 10, true); cur += 2;
+    view.setUint16(cur, 65535, true); cur += 2;
+    view.setUint16(cur, 0xFFFF, true); cur += 2;
+
+    const startTime = performance.now();
+    const decodedBlock = MeshAssetDecoder.decompressMeshBlock(buffer, DetailLevel.HIGHEST);
+    const elapsedMs = performance.now() - startTime;
+
+    assert.ok(elapsedMs < 5.0, `Decompression should execute in < 5ms, took ${elapsedMs}ms`);
+    assert.ok(Array.isArray(decodedBlock.positions));
+    assert.ok(Array.isArray(decodedBlock.normals));
+    assert.ok(Array.isArray(decodedBlock.texCoords));
+    assert.equal(decodedBlock.positions.length, 100);
+    assert.equal(decodedBlock.normals.length, 100);
+    assert.equal(decodedBlock.texCoords.length, 100);
+    assert.equal(decodedBlock.indices?.length, 300);
+    assert.equal(decodedBlock.jointInfluences.length, 1);
+    assert.equal(decodedBlock.jointInfluences[0].jointIndex, 10);
+    assert.ok(Math.abs(decodedBlock.jointInfluences[0].weight - 1.0) < 0.01);
+    assert.ok(Math.abs(decodedBlock.positions[0].x - 0.0) < 0.01); // Midpoint of [-0.5, 0.5] is 0
+    assert.ok(Math.abs(decodedBlock.normals[0].x - 1.0) < 0.01);
+});
+
+test('MeshAssetDecoder Vendor Extension Rejection', () => {
+    assert.throws(() => {
+        MeshAssetDecoder.validateAssetData({
+            high_lod: {},
+            vendor_extension_data: { custom: true }
+        });
+    }, /Rejected non-standard vendor extension/);
+
+    assert.throws(() => {
+        MeshAssetDecoder.validateAssetData({
+            ext_unsupported_mesh: {}
+        });
+    }, /Rejected non-standard vendor extension/);
+});
+
+test('CanvasViewport Plugin Context Setup, Dynamic LOD, and Lifecycle', () => {
+    const mockCanvas = {
+        width: 800,
+        height: 600,
+        getContext: (type: string) => null // Forces fallback mock GL context
+    };
+
+    const viewport = new CanvasViewport({ canvas: mockCanvas });
+    assert.equal(viewport.isReady(), true);
+    assert.equal(viewport.isMockContext(), true);
+
+    const highBlock = MeshAssetDecoder.createMeshBlock(DetailLevel.HIGHEST, [], [], [], []);
+    const medBlock = MeshAssetDecoder.createMeshBlock(DetailLevel.MEDIUM, [], [], [], []);
+    const lowBlock = MeshAssetDecoder.createMeshBlock(DetailLevel.LOW, [], [], [], []);
+    const lowestBlock = MeshAssetDecoder.createMeshBlock(DetailLevel.LOWEST, [], [], [], []);
+
+    viewport.setMeshBlock(highBlock);
+    viewport.setMeshBlock(medBlock);
+    viewport.setMeshBlock(lowBlock);
+    viewport.setMeshBlock(lowestBlock);
+
+    // Test dynamic LOD switching based on camera distance
+    assert.equal(viewport.updateCameraDistance(2.0), DetailLevel.HIGHEST);
+    assert.equal(viewport.updateCameraDistance(10.0), DetailLevel.MEDIUM);
+    assert.equal(viewport.updateCameraDistance(20.0), DetailLevel.LOW);
+    assert.equal(viewport.updateCameraDistance(40.0), DetailLevel.LOWEST);
+
+    // Test frame rendering and loop
+    viewport.renderFrame();
+
+    let callbackCalled = false;
+    viewport.startAnimationLoop((fps) => {
+        callbackCalled = true;
+        assert.equal(fps, 60);
+    });
+    assert.equal(callbackCalled, true);
+    viewport.stopAnimationLoop();
+
+    // Clean disposal
+    viewport.dispose();
+    assert.equal(viewport.isReady(), false);
 });

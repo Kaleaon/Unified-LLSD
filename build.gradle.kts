@@ -3,6 +3,19 @@ plugins {
     `maven-publish`
 }
 
-group = "org.llsd"
-version = "1.0.0"
+allprojects {
+    group = "com.unifiedllsd"
+    version = "1.0.0"
+}
+
+subprojects {
+    apply(plugin = "org.jetbrains.kotlin.jvm")
+    apply(plugin = "java")
+
+    configure<JavaPluginExtension> {
+        toolchain {
+            languageVersion.set(JavaLanguageVersion.of(21))
+        }
+    }
+}
 
