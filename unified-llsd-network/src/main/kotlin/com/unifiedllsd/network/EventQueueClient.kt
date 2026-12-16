@@ -1,7 +1,7 @@
 package com.unifiedllsd.network
 
 class EventQueueClient(
-    private val capabilityClient: CapabilityClient = CapabilityClient()
+    private val capabilityClient: CapabilityClient = CapabilityClient(),
 ) {
     var queueUrl: String? = null
     var ackId: Int? = null

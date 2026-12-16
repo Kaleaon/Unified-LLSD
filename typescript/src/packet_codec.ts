@@ -18,7 +18,7 @@ export class PacketHeader {
     sequenceNumber = 0,
     extraBytes = 0,
     messageId = 0,
-    acks: number[] = []
+    acks: number[] = [],
   ) {
     this.flags = flags;
     this.sequenceNumber = sequenceNumber;
@@ -45,13 +45,20 @@ export class PacketHeader {
 }
 
 export class PacketCodec {
-  static decodeHeader(buffer: Uint8Array): { header: PacketHeader; headerLength: number } {
+  static decodeHeader(buffer: Uint8Array): {
+    header: PacketHeader;
+    headerLength: number;
+  } {
     if (buffer.length < 6) {
       throw new Error("Buffer too small for packet header.");
     }
 
     const flags = buffer[0];
-    const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+    const view = new DataView(
+      buffer.buffer,
+      buffer.byteOffset,
+      buffer.byteLength,
+    );
     const seq = view.getUint32(1, false);
     const extra = buffer[5];
 
@@ -65,7 +72,7 @@ export class PacketCodec {
         offset += 1;
       } else if (offset + 1 < buffer.length && buffer[offset + 1] !== 0xff) {
         const second = buffer[offset + 1];
-        header.messageId = (0xff00) | second;
+        header.messageId = 0xff00 | second;
         offset += 2;
       } else if (offset + 3 < buffer.length) {
         header.messageId = view.getUint32(offset, false);
@@ -75,10 +82,10 @@ export class PacketCodec {
 
     if (header.hasAcks && buffer.length > 0) {
       const ackCount = buffer[buffer.length - 1];
-      const ackStart = buffer.length - 1 - (ackCount * 4);
+      const ackStart = buffer.length - 1 - ackCount * 4;
       if (ackStart >= offset) {
         for (let i = 0; i < ackCount; i++) {
-          const pos = ackStart + (i * 4);
+          const pos = ackStart + i * 4;
           const ackSeq = view.getUint32(pos, false);
           header.acks.push(ackSeq);
         }
@@ -124,7 +131,7 @@ export class PacketCodec {
     while (i < body.length) {
       if (body[i] === 0x00) {
         const zeroStart = i;
-        while (i < body.length && body[i] === 0x00 && (i - zeroStart) < 255) {
+        while (i < body.length && body[i] === 0x00 && i - zeroStart < 255) {
           i++;
         }
         const count = i - zeroStart;

@@ -7,7 +7,7 @@ data class UnackedPacket(
     val sequenceNumber: Long,
     val packetData: ByteArray,
     var sentTime: Long = System.currentTimeMillis(),
-    var retries: Int = 0
+    var retries: Int = 0,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -39,85 +39,102 @@ open class Circuit(val circuitCode: Long) {
     var lastPacketReceivedTime: Long = System.currentTimeMillis()
         private set
 
-    fun getNextSequenceNumber(): Long = synchronized(lock) {
-        return nextOutSequenceNumber++
-    }
+    fun getNextSequenceNumber(): Long =
+        synchronized(lock) {
+            return nextOutSequenceNumber++
+        }
 
-    fun processInboundPacket(sequenceNumber: Long, reliable: Boolean): Boolean = synchronized(lock) {
-        lastPacketReceivedTime = System.currentTimeMillis()
+    fun processInboundPacket(
+        sequenceNumber: Long,
+        reliable: Boolean,
+    ): Boolean =
+        synchronized(lock) {
+            lastPacketReceivedTime = System.currentTimeMillis()
 
-        if (receivedSequences.contains(sequenceNumber)) {
+            if (receivedSequences.contains(sequenceNumber)) {
+                if (reliable) {
+                    pendingAcks.add(sequenceNumber)
+                }
+                return false
+            }
+
+            receivedSequences.add(sequenceNumber)
+
+            if (receivedSequences.size > 2048) {
+                val min = receivedSequences.minOrNull()
+                if (min != null) {
+                    receivedSequences.remove(min)
+                }
+            }
+
             if (reliable) {
                 pendingAcks.add(sequenceNumber)
             }
-            return false
+
+            return true
         }
 
-        receivedSequences.add(sequenceNumber)
+    fun trackOutgoingPacket(
+        sequenceNumber: Long,
+        packetData: ByteArray,
+    ) = synchronized(lock) {
+        unackedPackets[sequenceNumber] =
+            UnackedPacket(
+                sequenceNumber = sequenceNumber,
+                packetData = packetData,
+                sentTime = System.currentTimeMillis(),
+                retries = 0,
+            )
+    }
 
-        if (receivedSequences.size > 2048) {
-            val min = receivedSequences.minOrNull()
-            if (min != null) {
-                receivedSequences.remove(min)
+    fun processAcks(acks: Iterable<Long>) =
+        synchronized(lock) {
+            for (ack in acks) {
+                unackedPackets.remove(ack)
             }
         }
 
-        if (reliable) {
-            pendingAcks.add(sequenceNumber)
+    fun getPendingAcks(maxCount: Int = 255): List<Long> =
+        synchronized(lock) {
+            val result = mutableListOf<Long>()
+            while (pendingAcks.isNotEmpty() && result.size < maxCount) {
+                result.add(pendingAcks.poll())
+            }
+            return result
         }
 
-        return true
-    }
+    fun getPacketsToResend(
+        timeout: java.time.Duration,
+        maxRetries: Int = 3,
+    ): List<UnackedPacket> = getPacketsToResend(timeout.toMillis(), maxRetries)
 
-    fun trackOutgoingPacket(sequenceNumber: Long, packetData: ByteArray) = synchronized(lock) {
-        unackedPackets[sequenceNumber] = UnackedPacket(
-            sequenceNumber = sequenceNumber,
-            packetData = packetData,
-            sentTime = System.currentTimeMillis(),
-            retries = 0
-        )
-    }
+    fun getPacketsToResend(
+        timeoutMillis: Long,
+        maxRetries: Int = 3,
+    ): List<UnackedPacket> =
+        synchronized(lock) {
+            val now = System.currentTimeMillis()
+            val resendList = mutableListOf<UnackedPacket>()
+            val timedOutKeys = mutableListOf<Long>()
 
-    fun processAcks(acks: Iterable<Long>) = synchronized(lock) {
-        for (ack in acks) {
-            unackedPackets.remove(ack)
-        }
-    }
-
-    fun getPendingAcks(maxCount: Int = 255): List<Long> = synchronized(lock) {
-        val result = mutableListOf<Long>()
-        while (pendingAcks.isNotEmpty() && result.size < maxCount) {
-            result.add(pendingAcks.poll())
-        }
-        return result
-    }
-
-    fun getPacketsToResend(timeout: java.time.Duration, maxRetries: Int = 3): List<UnackedPacket> =
-        getPacketsToResend(timeout.toMillis(), maxRetries)
-
-    fun getPacketsToResend(timeoutMillis: Long, maxRetries: Int = 3): List<UnackedPacket> = synchronized(lock) {
-        val now = System.currentTimeMillis()
-        val resendList = mutableListOf<UnackedPacket>()
-        val timedOutKeys = mutableListOf<Long>()
-
-        for ((key, packet) in unackedPackets) {
-            if (now - packet.sentTime >= timeoutMillis) {
-                if (packet.retries >= maxRetries) {
-                    timedOutKeys.add(key)
-                } else {
-                    packet.retries++
-                    packet.sentTime = now
-                    resendList.add(packet)
+            for ((key, packet) in unackedPackets) {
+                if (now - packet.sentTime >= timeoutMillis) {
+                    if (packet.retries >= maxRetries) {
+                        timedOutKeys.add(key)
+                    } else {
+                        packet.retries++
+                        packet.sentTime = now
+                        resendList.add(packet)
+                    }
                 }
             }
-        }
 
-        for (key in timedOutKeys) {
-            unackedPackets.remove(key)
-        }
+            for (key in timedOutKeys) {
+                unackedPackets.remove(key)
+            }
 
-        return resendList
-    }
+            return resendList
+        }
 }
 
 typealias CircuitManager = Circuit

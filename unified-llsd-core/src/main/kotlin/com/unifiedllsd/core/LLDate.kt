@@ -6,15 +6,15 @@ import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 
 data class LLDate(val secondsSinceEpoch: Double = 0.0) : Comparable<LLDate> {
-
     fun isNull(): Boolean = secondsSinceEpoch == 0.0
 
     fun notNull(): Boolean = secondsSinceEpoch != 0.0
 
     fun toISOString(): String {
         val instant = Instant.ofEpochMilli((secondsSinceEpoch * 1000.0).toLong())
-        val subsecMillis = ((secondsSinceEpoch * 1000.0).toLong() % 1000).toInt()
-            .let { if (it < 0) it + 1000 else it }
+        val subsecMillis =
+            ((secondsSinceEpoch * 1000.0).toLong() % 1000).toInt()
+                .let { if (it < 0) it + 1000 else it }
         val base = ISO_FORMATTER.format(instant)
         return if (subsecMillis > 0) {
             val centiseconds = subsecMillis / 10
@@ -37,11 +37,13 @@ data class LLDate(val secondsSinceEpoch: Double = 0.0) : Comparable<LLDate> {
     companion object {
         val NULL: LLDate = LLDate(0.0)
 
-        val ISO_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")
-            .withZone(ZoneOffset.UTC)
+        val ISO_FORMATTER: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")
+                .withZone(ZoneOffset.UTC)
 
-        val PARSE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss[.SS][.S]X")
-            .withZone(ZoneOffset.UTC)
+        val PARSE_FORMATTER: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss[.SS][.S]X")
+                .withZone(ZoneOffset.UTC)
 
         fun now(): LLDate {
             val epochMillis = System.currentTimeMillis()
@@ -49,11 +51,12 @@ data class LLDate(val secondsSinceEpoch: Double = 0.0) : Comparable<LLDate> {
         }
 
         fun fromISOString(s: String): LLDate? {
-            val normalized = when {
-                s.endsWith("Z") -> s
-                s.length == 19 -> "${s}Z"
-                else -> s
-            }
+            val normalized =
+                when {
+                    s.endsWith("Z") -> s
+                    s.length == 19 -> "${s}Z"
+                    else -> s
+                }
             return try {
                 val instant = Instant.from(PARSE_FORMATTER.parse(normalized))
                 LLDate(instant.toEpochMilli() / 1000.0)

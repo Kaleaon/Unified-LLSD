@@ -6,8 +6,8 @@ export {
   applyFocusRingStyle,
   bindKeyboardHandlers,
   UIComponent,
-} from '@unified-llsd/typescript';
+} from "@unified-llsd/typescript";
 export type {
   KeyboardEventLike,
   UIComponentOptions,
-} from '@unified-llsd/typescript';
+} from "@unified-llsd/typescript";

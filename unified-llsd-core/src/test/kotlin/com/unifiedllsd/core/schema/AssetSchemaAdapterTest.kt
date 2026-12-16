@@ -5,16 +5,16 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class AssetSchemaAdapterTest {
-
     @Test
     fun testTextureTransformAdapterPacking() {
-        val adapter = TextureTransformAdapter(
-            scaleX = 2.0f,
-            scaleY = 3.0f,
-            rotation = 1.5707963f,
-            offsetX = 0.5f,
-            offsetY = 0.25f
-        )
+        val adapter =
+            TextureTransformAdapter(
+                scaleX = 2.0f,
+                scaleY = 3.0f,
+                rotation = 1.5707963f,
+                offsetX = 0.5f,
+                offsetY = 0.25f,
+            )
 
         val packed = adapter.getPacked()
         assertEquals(8, packed.size)
@@ -30,14 +30,16 @@ class AssetSchemaAdapterTest {
 
     @Test
     fun testGLTFMaterialPacking() {
-        val mat = GLTFMaterial(
-            alphaMode = AlphaMode.OPAQUE,
-            alphaCutoff = 0.5f,
-            doubleSided = false,
-            transforms = mutableListOf(
-                TextureTransformAdapter(2.0f, 3.0f, 1.5707963f, 0.5f, 0.25f)
+        val mat =
+            GLTFMaterial(
+                alphaMode = AlphaMode.OPAQUE,
+                alphaCutoff = 0.5f,
+                doubleSided = false,
+                transforms =
+                    mutableListOf(
+                        TextureTransformAdapter(2.0f, 3.0f, 1.5707963f, 0.5f, 0.25f),
+                    ),
             )
-        )
 
         val packed = mat.getPacked(0)
         assertEquals(8, packed.size)

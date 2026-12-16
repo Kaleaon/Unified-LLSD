@@ -938,4 +938,3 @@ fn parse_json_array(text: &str, pos: &mut usize) -> Option<Llsd> {
     }
     Some(Llsd::Array(arr))
 }
-

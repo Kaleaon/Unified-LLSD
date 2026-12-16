@@ -1,10 +1,12 @@
 package com.unifiedllsd.core
 
-import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class LLSDSerializeTest {
-
     @Test
     fun testAllDataTypesSerializationAndParsing() {
         val uuidVal = LLUUID.generate()
@@ -12,18 +14,19 @@ class LLSDSerializeTest {
         val uriVal = LLURI.fromString("https://example.com/api?user=test")
         val binVal = byteArrayOf(0x01, 0x02, 0x03, 0x04, 0x05)
 
-        val mapData = LLSD.map(
-            "undefKey" to LLSD.Undefined,
-            "boolKey" to LLSD.bool(true),
-            "intKey" to LLSD.integer(42),
-            "realKey" to LLSD.real(3.14159),
-            "strKey" to LLSD.string("Hello World"),
-            "uuidKey" to LLSD.uuid(uuidVal),
-            "dateKey" to LLSD.of(dateVal),
-            "uriKey" to LLSD.of(uriVal),
-            "binKey" to LLSD.of(binVal),
-            "arrayKey" to LLSD.array(LLSD.integer(1), LLSD.string("item"))
-        )
+        val mapData =
+            LLSD.map(
+                "undefKey" to LLSD.Undefined,
+                "boolKey" to LLSD.bool(true),
+                "intKey" to LLSD.integer(42),
+                "realKey" to LLSD.real(3.14159),
+                "strKey" to LLSD.string("Hello World"),
+                "uuidKey" to LLSD.uuid(uuidVal),
+                "dateKey" to LLSD.of(dateVal),
+                "uriKey" to LLSD.of(uriVal),
+                "binKey" to LLSD.of(binVal),
+                "arrayKey" to LLSD.array(LLSD.integer(1), LLSD.string("item")),
+            )
 
         // XML
         val xmlStr = LLSDSerialize.toXML(mapData)

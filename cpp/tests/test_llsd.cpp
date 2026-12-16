@@ -1,13 +1,13 @@
-#include <iostream>
-#include <cassert>
-#include <cmath>
-#include <unordered_set>
-#include <vector>
-#include <thread>
+#include "../../bindings/cpp/AssetSchemaAdapter.h"
 #include "llsd/llsd.h"
 #include "llsd/llsdserialize.h"
 #include "llsd/network.h"
-#include "../../bindings/cpp/AssetSchemaAdapter.h"
+#include <cassert>
+#include <cmath>
+#include <iostream>
+#include <thread>
+#include <unordered_set>
+#include <vector>
 
 int main() {
     std::cout << "Running C++ LLSD Conformance Tests..." << std::endl;
@@ -117,7 +117,7 @@ int main() {
     mtUuids.reserve(THREAD_COUNT * PER_THREAD_COUNT);
     for (size_t t = 0; t < THREAD_COUNT; ++t) {
         threads[t].join();
-        for (const auto& s : threadResults[t]) {
+        for (const auto &s : threadResults[t]) {
             mtUuids.insert(s);
         }
     }
@@ -144,7 +144,8 @@ int main() {
     assert(b64SdNot.asBinary() == b64Expected1);
 
     // Test 9: Hex (Base16) Decoding Tests & Edge Cases
-    std::string hexXmlLower = "<llsd><binary encoding=\"base16\">48656c6c6f20576f726c64</binary></llsd>";
+    std::string hexXmlLower =
+        "<llsd><binary encoding=\"base16\">48656c6c6f20576f726c64</binary></llsd>";
     llsd::LLSD hexSdLower = llsd::LLSDSerialize::fromXML(hexXmlLower);
     assert(hexSdLower.asBinary() == b64Expected1);
 
@@ -153,7 +154,8 @@ int main() {
     std::vector<uint8_t> hexExpectedUpper = {0xDE, 0xAD, 0xBE, 0xEF};
     assert(hexSdUpper.asBinary() == hexExpectedUpper);
 
-    std::string hexXmlWhitespace = "<llsd><binary encoding=\"base16\"> 4865 6c6c\n6f20 576f\t726c64  </binary></llsd>";
+    std::string hexXmlWhitespace =
+        "<llsd><binary encoding=\"base16\"> 4865 6c6c\n6f20 576f\t726c64  </binary></llsd>";
     llsd::LLSD hexSdWS = llsd::LLSDSerialize::fromXML(hexXmlWhitespace);
     assert(hexSdWS.asBinary() == b64Expected1);
 
@@ -208,10 +210,10 @@ int main() {
     assert(nullUuid.isNull());
 
     assert(llsd::LLUUID("invalid-uuid-string").isNull());
-    assert(llsd::LLUUID("550e8400-e29b-41d4-a716-44665544000").isNull()); // 35 chars
-    assert(llsd::LLUUID("550e8400-e29b-41d4-a716-4466554400001").isNull()); // 37 chars
-    assert(llsd::LLUUID("550e8400e29b-41d4-a716-446655440000").isNull()); // misplaced hyphen
-    assert(llsd::LLUUID("550e8400-e29g-41d4-a716-446655440000").isNull()); // non-hex char
+    assert(llsd::LLUUID("550e8400-e29b-41d4-a716-44665544000").isNull());    // 35 chars
+    assert(llsd::LLUUID("550e8400-e29b-41d4-a716-4466554400001").isNull());  // 37 chars
+    assert(llsd::LLUUID("550e8400e29b-41d4-a716-446655440000").isNull());    // misplaced hyphen
+    assert(llsd::LLUUID("550e8400-e29g-41d4-a716-446655440000").isNull());   // non-hex char
     assert(llsd::LLUUID("{550e8400-e29b-41d4-a716-446655440000!").isNull()); // bad brace
 
     // Test 11: Network Transport & Bitmasks
@@ -230,7 +232,8 @@ int main() {
     assert(header_len == 7);
 
     std::vector<uint8_t> uncompressed = llsd::PacketCodec::zero_decode(raw, header_len);
-    std::vector<uint8_t> expected_uncompressed = {0x80, 0x00, 0x00, 0x00, 0x01, 0x00, 0x42, 0x00, 0x00, 0x00, 0x05, 0x06};
+    std::vector<uint8_t> expected_uncompressed = {0x80, 0x00, 0x00, 0x00, 0x01, 0x00,
+                                                  0x42, 0x00, 0x00, 0x00, 0x05, 0x06};
     assert(uncompressed == expected_uncompressed);
 
     llsd::CircuitManager cm(12345);

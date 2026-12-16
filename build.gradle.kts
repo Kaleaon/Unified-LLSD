@@ -1,5 +1,6 @@
 plugins {
     kotlin("jvm") version "2.1.0" apply false
+    id("org.jlleitschuh.gradle.ktlint") version "12.1.1" apply false
     `maven-publish`
 }
 
@@ -11,6 +12,7 @@ allprojects {
 subprojects {
     apply(plugin = "org.jetbrains.kotlin.jvm")
     apply(plugin = "java")
+    apply(plugin = "org.jlleitschuh.gradle.ktlint")
 
     configure<JavaPluginExtension> {
         toolchain {
@@ -18,4 +20,3 @@ subprojects {
         }
     }
 }
-

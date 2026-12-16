@@ -60,4 +60,3 @@ public struct LLDate: Equatable, Hashable, CustomStringConvertible, Codable {
         return LLDate.standardFormatter.string(from: date)
     }
 }
-

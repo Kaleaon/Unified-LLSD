@@ -6,11 +6,13 @@ export class LLSDBinary {
   }
 
   public toBase64(): string {
-    return Buffer.from(this.bytes).toString('base64');
+    return Buffer.from(this.bytes).toString("base64");
   }
 
   public static fromBase64(b64: string): LLSDBinary {
-    const buf = Buffer.from(b64, 'base64');
-    return new LLSDBinary(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
+    const buf = Buffer.from(b64, "base64");
+    return new LLSDBinary(
+      new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength),
+    );
   }
 }

@@ -1,6 +1,9 @@
 // Backwards-compatible wrapper delegating to canonical @unified-llsd/typescript
-import { LLSDSerialize as CanonicalLLSDSerialize, LLSD } from '@unified-llsd/typescript';
-import { LLSDValue } from './LLSD.js';
+import {
+  LLSDSerialize as CanonicalLLSDSerialize,
+  LLSD,
+} from "@unified-llsd/typescript";
+import { LLSDValue } from "./LLSD.js";
 
 function unwrap(val: LLSDValue | LLSD | any): LLSD | any {
   return val instanceof LLSDValue ? val.toLLSD() : val;
@@ -8,10 +11,12 @@ function unwrap(val: LLSDValue | LLSD | any): LLSD | any {
 
 export class LLSDSerialize {
   public static readonly BINARY_HEADER = CanonicalLLSDSerialize.BINARY_HEADER;
-  public static readonly NOTATION_HEADER = CanonicalLLSDSerialize.NOTATION_HEADER;
+  public static readonly NOTATION_HEADER =
+    CanonicalLLSDSerialize.NOTATION_HEADER;
   public static readonly XML_HEADER = CanonicalLLSDSerialize.XML_HEADER;
 
-  public static readonly LLSD_WRAPPER_REGEX = CanonicalLLSDSerialize.LLSD_WRAPPER_REGEX;
+  public static readonly LLSD_WRAPPER_REGEX =
+    CanonicalLLSDSerialize.LLSD_WRAPPER_REGEX;
   public static readonly LLSD_TAG_REGEX = CanonicalLLSDSerialize.LLSD_TAG_REGEX;
 
   public static parse(data: string | Uint8Array): LLSDValue {
@@ -35,7 +40,7 @@ export class LLSDSerialize {
   }
 
   private static readonly BINARY_HEADER_BYTES = new TextEncoder().encode(
-    CanonicalLLSDSerialize.BINARY_HEADER + '\n'
+    CanonicalLLSDSerialize.BINARY_HEADER + "\n",
   );
 
   public static calculateBinarySize(value: LLSDValue | LLSD | any): number {
@@ -55,7 +60,10 @@ export class LLSDSerialize {
     return LLSDValue.fromLLSD(CanonicalLLSDSerialize.fromBinary(data));
   }
 
-  public static toXML(value: LLSDValue | LLSD | any, withDeclaration = false): string {
+  public static toXML(
+    value: LLSDValue | LLSD | any,
+    withDeclaration = false,
+  ): string {
     return CanonicalLLSDSerialize.toXML(unwrap(value), withDeclaration);
   }
 

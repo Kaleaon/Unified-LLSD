@@ -6,7 +6,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class LLURITest {
-
     @Test
     fun testFastPathPassThroughCleanStrings() {
         // Clean unreserved strings should return the exact same String instance without allocations

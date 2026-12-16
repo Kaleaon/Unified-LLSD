@@ -1,17 +1,20 @@
 #include "llsd/lluuid.h"
-#include <iomanip>
-#include <sstream>
 #include <algorithm>
+#include <iomanip>
 #include <random>
+#include <sstream>
 
 namespace llsd {
 
 const LLUUID LLUUID::null;
 
 static inline int hexNibble(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    if (c >= '0' && c <= '9')
+        return c - '0';
+    if (c >= 'a' && c <= 'f')
+        return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F')
+        return c - 'A' + 10;
     return -1;
 }
 
@@ -19,9 +22,9 @@ LLUUID::LLUUID() {
     mData.fill(0);
 }
 
-LLUUID::LLUUID(const std::array<uint8_t, 16>& bytes) : mData(bytes) {}
+LLUUID::LLUUID(const std::array<uint8_t, 16> &bytes) : mData(bytes) {}
 
-LLUUID::LLUUID(const std::string& str) {
+LLUUID::LLUUID(const std::string &str) {
     mData.fill(0);
     const size_t len = str.size();
     size_t cur_pos = 0;
@@ -72,7 +75,8 @@ LLUUID::LLUUID(const std::string& str) {
 
 bool LLUUID::isNull() const {
     for (uint8_t b : mData) {
-        if (b != 0) return false;
+        if (b != 0)
+            return false;
     }
     return true;
 }
@@ -81,7 +85,8 @@ std::string LLUUID::toString() const {
     std::ostringstream ss;
     ss << std::hex << std::setfill('0');
     for (size_t i = 0; i < 16; ++i) {
-        if (i == 4 || i == 6 || i == 8 || i == 10) ss << '-';
+        if (i == 4 || i == 6 || i == 8 || i == 10)
+            ss << '-';
         ss << std::setw(2) << static_cast<int>(mData[i]);
     }
     return ss.str();

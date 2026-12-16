@@ -8,10 +8,20 @@ import {
   LLSDDate,
   LLURI,
   LLSDURI,
-  LLSDBinary
-} from '@unified-llsd/typescript';
+  LLSDBinary,
+} from "@unified-llsd/typescript";
 
-export { LLSD, LLSDType, LLSDException, LLUUID, LLDate, LLSDDate, LLURI, LLSDURI, LLSDBinary };
+export {
+  LLSD,
+  LLSDType,
+  LLSDException,
+  LLUUID,
+  LLDate,
+  LLSDDate,
+  LLURI,
+  LLSDURI,
+  LLSDBinary,
+};
 
 /**
  * Legacy @unified-llsd/viewer LLSDValue wrapper backed by canonical @unified-llsd/typescript LLSD.
@@ -24,7 +34,10 @@ export class LLSDValue {
     return this.inner.type;
   }
 
-  constructor(typeOrInner: LLSDType | LLSD = LLSDType.UNDEFINED, rawValue: any = null) {
+  constructor(
+    typeOrInner: LLSDType | LLSD = LLSDType.UNDEFINED,
+    rawValue: any = null,
+  ) {
     if (typeOrInner instanceof LLSD) {
       this.inner = typeOrInner;
     } else if (typeOrInner === LLSDType.UNDEFINED) {
@@ -78,11 +91,15 @@ export class LLSDValue {
     return new LLSDValue(LLSD.binary(val));
   }
 
-  public static map(entries?: Record<string, LLSDValue | LLSD> | Map<string, LLSDValue | LLSD>): LLSDValue {
+  public static map(
+    entries?: Record<string, LLSDValue | LLSD> | Map<string, LLSDValue | LLSD>,
+  ): LLSDValue {
     const mapObj = new Map<string, LLSD>();
     if (entries) {
       if (entries instanceof Map) {
-        entries.forEach((v, k) => mapObj.set(k, v instanceof LLSDValue ? v.toLLSD() : new LLSD(v)));
+        entries.forEach((v, k) =>
+          mapObj.set(k, v instanceof LLSDValue ? v.toLLSD() : new LLSD(v)),
+        );
       } else {
         for (const [k, v] of Object.entries(entries)) {
           mapObj.set(k, v instanceof LLSDValue ? v.toLLSD() : new LLSD(v));
@@ -93,7 +110,9 @@ export class LLSDValue {
   }
 
   public static array(items?: Array<LLSDValue | LLSD>): LLSDValue {
-    const arr = items ? items.map(v => (v instanceof LLSDValue ? v.toLLSD() : new LLSD(v))) : [];
+    const arr = items
+      ? items.map((v) => (v instanceof LLSDValue ? v.toLLSD() : new LLSD(v)))
+      : [];
     return new LLSDValue(new LLSD(arr, LLSDType.ARRAY));
   }
 
@@ -157,6 +176,6 @@ export class LLSDValue {
   }
 
   public get asArray(): LLSDValue[] {
-    return this.inner.asArray().map(item => new LLSDValue(item));
+    return this.inner.asArray().map((item) => new LLSDValue(item));
   }
 }
