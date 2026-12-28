@@ -16,7 +16,7 @@ data class PacketHeader(
     var sequenceNumber: Long = 0,
     var extraBytes: Byte = 0,
     var messageId: Long = 0,
-    val acks: MutableList<Long> = mutableListOf()
+    val acks: MutableList<Long> = mutableListOf(),
 ) {
     val isReliable: Boolean get() = (flags.toInt() and 0x40) != 0
     val isZeroCoded: Boolean get() = (flags.toInt() and 0x80) != 0
@@ -28,8 +28,10 @@ data class PacketHeader(
  * Helper for Second Life UDP packet header encoding/decoding and Zerocoded expansion.
  */
 object PacketCodec {
-
-    fun decodeHeader(buffer: ByteArray, offset: Int = 0): Pair<PacketHeader, Int> {
+    fun decodeHeader(
+        buffer: ByteArray,
+        offset: Int = 0,
+    ): Pair<PacketHeader, Int> {
         if (buffer.size - offset < 6) {
             throw IllegalArgumentException("Buffer too small for packet header.")
         }
@@ -38,11 +40,12 @@ object PacketCodec {
         val sequenceNumber = ByteBuffer.wrap(buffer, offset + 1, 4).order(ByteOrder.BIG_ENDIAN).int.toLong() and 0xFFFFFFFFL
         val extraBytes = buffer[offset + 5]
 
-        val header = PacketHeader(
-            flags = flags,
-            sequenceNumber = sequenceNumber,
-            extraBytes = extraBytes
-        )
+        val header =
+            PacketHeader(
+                flags = flags,
+                sequenceNumber = sequenceNumber,
+                extraBytes = extraBytes,
+            )
 
         var pos = offset + 6 + (extraBytes.toInt() and 0xFF)
 
@@ -78,7 +81,10 @@ object PacketCodec {
         return Pair(header, pos)
     }
 
-    fun zeroDecode(src: ByteArray, headerLen: Int): ByteArray {
+    fun zeroDecode(
+        src: ByteArray,
+        headerLen: Int,
+    ): ByteArray {
         if (src.size <= headerLen) return src.copyOf()
 
         val dst = ArrayList<Byte>(src.size * 2)

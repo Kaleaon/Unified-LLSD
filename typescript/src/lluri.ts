@@ -2,7 +2,7 @@ export class LLURI {
   public readonly uri: string;
 
   constructor(uri?: string) {
-    this.uri = uri || '';
+    this.uri = uri || "";
   }
 
   public asString(): string {
@@ -13,3 +13,5 @@ export class LLURI {
     return this.uri;
   }
 }
+
+export { LLURI as LLSDURI };

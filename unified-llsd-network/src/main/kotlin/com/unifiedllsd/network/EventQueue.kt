@@ -1,6 +1,5 @@
 package com.unifiedllsd.network
 
-import com.unifiedllsd.core.LLSD
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -21,7 +20,10 @@ class EventQueue {
         _events.emit(event)
     }
 
-    suspend fun pollOnce(capabilityClient: CapabilityClient, eventQueueUrl: String): List<EventQueueEvent> {
+    suspend fun pollOnce(
+        capabilityClient: CapabilityClient,
+        eventQueueUrl: String,
+    ): List<EventQueueEvent> {
         val result = capabilityClient.pollEventQueue(eventQueueUrl, ack = currentAck)
         if (result.events.isNotEmpty()) {
             if (result.id != null) {
@@ -39,18 +41,19 @@ class EventQueue {
     fun startPolling(
         capabilityClient: CapabilityClient,
         eventQueueUrl: String,
-        scope: CoroutineScope
+        scope: CoroutineScope,
     ): Job {
         pollJob?.cancel()
-        val job = scope.launch {
-            while (isActive) {
-                try {
-                    pollOnce(capabilityClient, eventQueueUrl)
-                } catch (_: Exception) {
-                    // Backoff on polling exception
+        val job =
+            scope.launch {
+                while (isActive) {
+                    try {
+                        pollOnce(capabilityClient, eventQueueUrl)
+                    } catch (_: Exception) {
+                        // Backoff on polling exception
+                    }
                 }
             }
-        }
         pollJob = job
         return job
     }

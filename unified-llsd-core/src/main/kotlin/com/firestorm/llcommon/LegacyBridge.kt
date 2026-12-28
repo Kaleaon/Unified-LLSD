@@ -17,3 +17,9 @@ typealias LLURI = com.unifiedllsd.core.LLURI
 
 @Deprecated("Use com.unifiedllsd.core.LLSDSerialize instead.", ReplaceWith("LLSDSerialize", "com.unifiedllsd.core.LLSDSerialize"))
 typealias LLSDSerialize = com.unifiedllsd.core.LLSDSerialize
+
+@Deprecated(
+    "Use com.unifiedllsd.core.MeshModelImporter instead.",
+    ReplaceWith("MeshModelImporter", "com.unifiedllsd.core.MeshModelImporter"),
+)
+typealias MeshModelImporter = com.unifiedllsd.core.MeshModelImporter

@@ -3,14 +3,24 @@ package com.unifiedllsd.network
 import com.unifiedllsd.core.LLSD
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class NetworkTest {
+    @Test
+    fun testPacketFlagsBitmaskAlignment() {
+        assertEquals(0x80.toByte(), PacketFlags.ZERO_CODED)
+        assertEquals(0x40.toByte(), PacketFlags.RELIABLE)
+        assertEquals(0x20.toByte(), PacketFlags.RESENT)
+        assertEquals(0x10.toByte(), PacketFlags.ACKS)
+    }
 
     @Test
     fun testCircuitSequenceAndAckTracking() {
-        val circuit = Circuit(circuitCode = 123456L)
+        val circuit = CircuitManager(circuitCode = 123456L)
         assertEquals(123456L, circuit.circuitCode)
 
         val seq1 = circuit.getNextSequenceNumber()
@@ -28,11 +38,12 @@ class NetworkTest {
 
         // Retrieve pending ACKs
         val acks = circuit.getPendingAcks()
-        assertTrue(acks.contains(100L))
+        assertEquals(listOf(100L, 100L), acks)
 
         // Outgoing packet tracking and ACK processing
         val packetData = byteArrayOf(0x01, 0x02, 0x03)
         circuit.trackOutgoingPacket(sequenceNumber = 10L, packetData = packetData)
+        assertTrue(circuit.getPacketsToResend(java.time.Duration.ofSeconds(10)).isEmpty())
 
         // Process ACK for sequence 10
         circuit.processAcks(listOf(10L))
@@ -63,12 +74,19 @@ class NetworkTest {
     fun testPacketCodecHeaderAndZerocode() {
         // High frequency message ID test
         val flags = (PacketFlags.RELIABLE.toInt() or PacketFlags.ZERO_CODED.toInt()).toByte()
-        val rawBuffer = byteArrayOf(
-            flags,
-            0x00, 0x00, 0x00, 0x05, // Sequence 5
-            0x00,                   // Extra bytes count 0
-            0x0A                    // Message ID 10 (High freq)
-        )
+        val rawBuffer =
+            byteArrayOf(
+                flags,
+                // Sequence 5
+                0x00,
+                0x00,
+                0x00,
+                0x05,
+                // Extra bytes count 0
+                0x00,
+                // Message ID 10 (High freq)
+                0x0A,
+            )
 
         val (header, headerLen) = PacketCodec.decodeHeader(rawBuffer)
         assertTrue(header.isReliable)
@@ -87,15 +105,16 @@ class NetworkTest {
     }
 
     @Test
-    fun testEventQueueDispatchFlow() = runBlocking {
-        val eventQueue = EventQueue()
-        val event = EventQueueEvent("TestEvent", LLSD.map("data" to LLSD.string("hello")))
+    fun testEventQueueDispatchFlow() =
+        runBlocking {
+            val eventQueue = EventQueue()
+            val event = EventQueueEvent("TestEvent", LLSD.map("data" to LLSD.string("hello")))
 
-        // Dispatch in background
-        eventQueue.dispatchEvent(event)
+            // Dispatch in background
+            eventQueue.dispatchEvent(event)
 
-        val received = eventQueue.events.first()
-        assertEquals("TestEvent", received.eventName)
-        assertEquals("hello", received.body["data"].asString())
-    }
+            val received = eventQueue.events.first()
+            assertEquals("TestEvent", received.eventName)
+            assertEquals("hello", received.body["data"].asString())
+        }
 }
