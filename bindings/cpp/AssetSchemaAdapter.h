@@ -2,35 +2,32 @@
 #ifndef UNIFIED_LLSD_ASSET_SCHEMA_ADAPTER_H
 #define UNIFIED_LLSD_ASSET_SCHEMA_ADAPTER_H
 
-#include <cstdint>
 #include <array>
+#include <cstdint>
 #include <string>
+#include <vector>
 
 namespace UnifiedLLSD {
 
-enum class DetailLevel : uint8_t {
-    Highest = 0,
-    High = 1,
-    Medium = 2,
-    Low = 3,
-    Lowest = 4
-};
+enum class AlphaMode : uint8_t { OPAQUE = 0, MASK = 1, BLEND = 2 };
+
+enum class DetailLevel : uint8_t { Highest = 0, High = 1, Medium = 2, Low = 3, Lowest = 4 };
 
 constexpr uint32_t MAX_RIGGED_MESH_JOINTS = 256;
-constexpr uint8_t JOINT_SENTINEL = 0xFF;
+constexpr uint16_t JOINT_SENTINEL = 0xFFFF;
 
-inline const char* GetLodKey(DetailLevel lod) {
+inline const char *GetLodKey(DetailLevel lod) {
     switch (lod) {
-        case DetailLevel::Highest:
-        case DetailLevel::High:
-            return "high_lod";
-        case DetailLevel::Medium:
-            return "medium_lod";
-        case DetailLevel::Low:
-            return "low_lod";
-        case DetailLevel::Lowest:
-        default:
-            return "lowest_lod";
+    case DetailLevel::Highest:
+    case DetailLevel::High:
+        return "high_lod";
+    case DetailLevel::Medium:
+        return "medium_lod";
+    case DetailLevel::Low:
+        return "low_lod";
+    case DetailLevel::Lowest:
+    default:
+        return "lowest_lod";
     }
 }
 
@@ -52,13 +49,34 @@ struct TextureTransformAdapter {
     float offsetX = 0.0f;
     float offsetY = 0.0f;
 
-    std::array<float, 8> GetPacked() const {
-        return { scaleX, scaleY, rotation, 0.0f, offsetX, offsetY, 0.0f, 0.0f };
+    std::array<float, 8> getPacked() const {
+        return {scaleX, scaleY, rotation, 0.0f, offsetX, offsetY, 0.0f, 0.0f};
     }
 
-    std::array<float, 5> GetPackedTight() const {
-        return { scaleX, scaleY, rotation, offsetX, offsetY };
+    std::array<float, 8> GetPacked() const { return getPacked(); }
+};
+
+struct GLTFMaterialAdapter {
+    AlphaMode alphaMode = AlphaMode::OPAQUE;
+    float alphaCutoff = 0.5f;
+    bool doubleSided = false;
+    std::vector<TextureTransformAdapter> transforms;
+
+    std::array<float, 8> getPacked(size_t index = 0) const {
+        if (index < transforms.size())
+            return transforms[index].getPacked();
+        return {1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     }
+
+    std::array<float, 8> GetPacked(size_t index = 0) const { return getPacked(index); }
+};
+
+struct MeshBlockAdapter {
+    DetailLevel lod = DetailLevel::Highest;
+    std::string lodKey;
+    std::vector<float> positionsFlat;
+    std::vector<float> normalsFlat;
+    std::vector<float> texCoordsFlat;
 };
 
 } // namespace UnifiedLLSD

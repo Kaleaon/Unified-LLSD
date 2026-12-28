@@ -26,7 +26,7 @@ pub struct SubmeshMaterial {
     pub positions: Vec<f32>,
     pub normals: Vec<f32>,
     pub tex_coords: Vec<f32>,
-    pub joint_influences: Vec<(u8, f32)>,
+    pub joint_influences: Vec<(u16, f32)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -71,4 +71,3 @@ mod tests {
         assert_eq!(payload.lod_thresholds.high_threshold, 200.0);
     }
 }
-
