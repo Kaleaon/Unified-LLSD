@@ -4,6 +4,7 @@ import 'lluuid.dart';
 import 'lldate.dart';
 import 'lluri.dart';
 import 'llsd_serialize.dart';
+export 'asset_schema_adapter.dart';
 
 enum LLSDType {
   undefined,

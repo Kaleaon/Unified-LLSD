@@ -3,15 +3,27 @@ export class LLDate {
 
   public static readonly nullDate = new LLDate(0);
 
-  constructor(secondsOrIso?: number | string) {
-    if (typeof secondsOrIso === 'number') {
+  constructor(secondsOrIso?: number | string | Date) {
+    if (secondsOrIso instanceof Date) {
+      this.secondsSinceEpoch = isNaN(secondsOrIso.getTime())
+        ? 0
+        : secondsOrIso.getTime() / 1000.0;
+    } else if (typeof secondsOrIso === "number") {
       this.secondsSinceEpoch = secondsOrIso;
-    } else if (typeof secondsOrIso === 'string' && secondsOrIso.length > 0) {
+    } else if (typeof secondsOrIso === "string" && secondsOrIso.length > 0) {
       const dt = new Date(secondsOrIso);
       this.secondsSinceEpoch = isNaN(dt.getTime()) ? 0 : dt.getTime() / 1000.0;
     } else {
       this.secondsSinceEpoch = 0;
     }
+  }
+
+  public get date(): Date {
+    return new Date(this.secondsSinceEpoch * 1000.0);
+  }
+
+  public getSecondsSinceEpoch(): number {
+    return this.secondsSinceEpoch;
   }
 
   public get isNull(): boolean {
@@ -31,3 +43,5 @@ export class LLDate {
     return this.toISOString();
   }
 }
+
+export { LLDate as LLSDDate };
