@@ -39,14 +39,6 @@ struct TextureTransformPacked {
   pad2: float;
 }
 
-struct TextureTransformPackedTight {
-  scale_x: float;
-  scale_y: float;
-  rotation: float;
-  offset_x: float;
-  offset_y: float;
-}
-
 table TextureTransform {
   offset: Vector2;
   scale: Vector2;
@@ -61,8 +53,24 @@ table GLTFMaterial {
 }
 
 struct JointInfluence {
-  joint_index: ubyte;
+  joint_index: ushort;
   weight: float;
+}
+
+table LodThresholds {
+  high_threshold: float = 200.0;
+  medium_threshold: float = 80.0;
+  low_threshold: float = 20.0;
+  lowest_threshold: float = 4.0;
+}
+
+table SubmeshMaterial {
+  material_index: uint;
+  indices: [uint];
+  positions: [Vector3];
+  normals: [Vector3];
+  tex_coords: [Vector2];
+  joint_influences: [JointInfluence];
 }
 
 table MeshBlock {
@@ -72,11 +80,23 @@ table MeshBlock {
   normals: [Vector3];
   tex_coords: [Vector2];
   joint_influences: [JointInfluence];
+  positions_flat: [float];
+  normals_flat: [float];
+  tex_coords_flat: [float];
+  submesh_materials: [SubmeshMaterial];
+  thresholds: LodThresholds;
+}
+
+table PreprocessedMeshPayload {
+  format: string;
+  selected_lod: string;
+  lod_thresholds: LodThresholds;
+  submeshes: [SubmeshMaterial];
 }
 
 table AssetMetadata {
   max_rigged_mesh_joints: uint = 256;
-  joint_sentinel: ubyte = 255;
+  joint_sentinel: ushort = 65535;
 }
 
 root_type GLTFMaterial;
