@@ -7,6 +7,7 @@ obj/
 *.user
 *.suo
 /.kotlin/
+.dart_tool/
 node_modules/
 dist/
 # Build artifacts
@@ -27,3 +28,6 @@ target/
 *.dylib
 .build/
 .dart_tool/
+__pycache__/
+*.pyc
+Unified-LLSD

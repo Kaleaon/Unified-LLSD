@@ -21,6 +21,9 @@
   ],
   "author": "Unified-LLSD Contributors",
   "license": "LGPL-2.1-or-later",
+  "dependencies": {
+    "@unified-llsd/typescript": "file:../../typescript"
+  },
   "devDependencies": {
     "@types/jsdom": "^30.0.0",
     "@types/node": "^22.20.5",
