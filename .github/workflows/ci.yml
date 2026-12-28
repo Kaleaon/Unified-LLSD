@@ -82,6 +82,18 @@ jobs:
           cd ../bindings/typescript
           npm install
           npm run test:source
+
+  cpp-sdk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Build and Run C++ Tests
+        run: |
+          mkdir -p cpp/build
+          cd cpp/build
+          cmake ..
+          cmake --build .
+          ./test_llsd
   build:
     runs-on: ubuntu-latest
     steps:
