@@ -1,303 +1,503 @@
-import { LLUUID } from './lluuid.js';
-import { LLDate } from './lldate.js';
-import { LLURI } from './lluri.js';
-import { LLSDBinary } from './llbinary.js';
+import { LLUUID } from "./lluuid.js";
+import { LLDate } from "./lldate.js";
+import { LLURI } from "./lluri.js";
+import { LLSDBinary } from "./llbinary.js";
 
+/* eslint-disable @typescript-eslint/no-duplicate-enum-values */
 export enum LLSDType {
-    UNDEFINED = 'undefined',
-    BOOLEAN = 'boolean',
-    INTEGER = 'integer',
-    REAL = 'real',
-    STRING = 'string',
-    UUID = 'uuid',
-    DATE = 'date',
-    URI = 'uri',
-    BINARY = 'binary',
-    MAP = 'map',
-    ARRAY = 'array',
+  Undefined = "undefined",
+  Boolean = "boolean",
+  Integer = "integer",
+  Real = "real",
+  String = "string",
+  UUID = "uuid",
+  Date = "date",
+  URI = "uri",
+  Binary = "binary",
+  Map = "map",
+  Array = "array",
 
-    Undefined = 'undefined',
-    Boolean = 'boolean',
-    Integer = 'integer',
-    Real = 'real',
-    String = 'string',
-    Date = 'date',
-    Uri = 'uri',
-    Binary = 'binary',
-    Map = 'map',
-    Array = 'array'
+  UNDEFINED = "undefined",
+  BOOLEAN = "boolean",
+  INTEGER = "integer",
+  REAL = "real",
+  STRING = "string",
+  DATE = "date",
+  BINARY = "binary",
+  MAP = "map",
+  ARRAY = "array",
+}
+/* eslint-enable @typescript-eslint/no-duplicate-enum-values */
+
+export class LLSDException extends Error {
+  public readonly cause?: Error;
+  constructor(message: string, cause?: Error) {
+    super(message);
+    this.name = "LLSDException";
+    this.cause = cause;
+  }
 }
 
-export class LLSDValue {
-    public readonly type: LLSDType;
-    private readonly value: any;
+export class LLSD {
+  public readonly type: LLSDType;
+  private readonly value: any;
 
-    public static readonly undefined = new LLSDValue();
+  public static readonly undefined = new LLSD();
 
-    constructor(val?: any, type?: LLSDType) {
-        if (val === undefined || val === null) {
-            this.type = LLSDType.UNDEFINED;
-            this.value = null;
-        } else if (typeof val === 'boolean') {
-            this.type = LLSDType.BOOLEAN;
-            this.value = val;
-        } else if (typeof val === 'bigint') {
-            this.type = LLSDType.INTEGER;
-            this.value = val;
-        } else if (typeof val === 'number') {
-            this.type = type || (Number.isInteger(val) ? LLSDType.INTEGER : LLSDType.REAL);
-            this.value = val;
-        } else if (typeof val === 'string') {
-            this.type = LLSDType.STRING;
-            this.value = val;
-        } else if (val instanceof LLUUID) {
-            this.type = LLSDType.UUID;
-            this.value = val;
-        } else if (val instanceof LLDate) {
-            this.type = LLSDType.DATE;
-            this.value = val;
-        } else if (val instanceof LLURI) {
-            this.type = LLSDType.URI;
-            this.value = val;
-        } else if (val instanceof LLSDBinary) {
-            this.type = LLSDType.BINARY;
-            this.value = val;
-        } else if (val instanceof Uint8Array) {
-            this.type = LLSDType.BINARY;
-            this.value = new LLSDBinary(val);
-        } else if (val instanceof Map) {
-            this.type = LLSDType.MAP;
-            this.value = val;
-        } else if (Array.isArray(val)) {
-            this.type = LLSDType.ARRAY;
-            this.value = val.map(item => item instanceof LLSDValue ? item : LLSDValue.fromJSObject(item));
-        } else if (val instanceof LLSDValue) {
-            this.type = val.type;
-            this.value = val.value;
-        } else if (typeof val === 'object') {
-            this.type = LLSDType.MAP;
-            const m = new Map<string, LLSDValue>();
-            for (const [k, v] of Object.entries(val)) {
-                m.set(k, v instanceof LLSDValue ? v : LLSDValue.fromJSObject(v));
-            }
-            this.value = m;
-        } else {
-            this.type = LLSDType.UNDEFINED;
-            this.value = null;
+  constructor(val?: any, type?: LLSDType) {
+    if (val === undefined || val === null) {
+      this.type = LLSDType.Undefined;
+      this.value = null;
+    } else if (val instanceof LLSD) {
+      this.type = val.type;
+      this.value = val.value;
+    } else if (typeof val === "object" && typeof val.toLLSD === "function") {
+      const unwrapped: LLSD = val.toLLSD();
+      this.type = unwrapped.type;
+      this.value = unwrapped.value;
+    } else if (typeof val === "boolean") {
+      this.type = LLSDType.Boolean;
+      this.value = val;
+    } else if (typeof val === "bigint") {
+      this.type = LLSDType.Integer;
+      this.value = val;
+    } else if (typeof val === "number") {
+      this.type =
+        type || (Number.isInteger(val) ? LLSDType.Integer : LLSDType.Real);
+      this.value = val;
+    } else if (typeof val === "string") {
+      this.type = LLSDType.String;
+      this.value = val;
+    } else if (val instanceof LLUUID) {
+      this.type = LLSDType.UUID;
+      this.value = val;
+    } else if (val instanceof LLDate) {
+      this.type = LLSDType.Date;
+      this.value = val;
+    } else if (val instanceof Date) {
+      this.type = LLSDType.Date;
+      this.value = new LLDate(val);
+    } else if (val instanceof LLURI) {
+      this.type = LLSDType.URI;
+      this.value = val;
+    } else if (val instanceof LLSDBinary) {
+      this.type = LLSDType.Binary;
+      this.value = val.bytes;
+    } else if (val instanceof Uint8Array) {
+      this.type = LLSDType.Binary;
+      this.value = val;
+    } else if (val instanceof Map) {
+      this.type = LLSDType.Map;
+      const m = new Map<string, LLSD>();
+      for (const [k, v] of val.entries()) {
+        m.set(String(k), v instanceof LLSD ? v : new LLSD(v));
+      }
+      this.value = m;
+    } else if (Array.isArray(val)) {
+      this.type = LLSDType.Array;
+      this.value = val.map((item) =>
+        item instanceof LLSD ? item : new LLSD(item),
+      );
+    } else if (typeof val === "object") {
+      this.type = LLSDType.Map;
+      const m = new Map<string, LLSD>();
+      for (const [k, v] of Object.entries(val)) {
+        m.set(k, v instanceof LLSD ? v : new LLSD(v));
+      }
+      this.value = m;
+    } else {
+      this.type = LLSDType.Undefined;
+      this.value = null;
+    }
+  }
+
+  public static fromJSObject(obj: any): LLSD {
+    if (obj === null || obj === undefined) return LLSD.undefined;
+    if (obj instanceof LLSD) return obj;
+    if (typeof obj === "object" && typeof obj.toLLSD === "function")
+      return obj.toLLSD();
+    return new LLSD(obj);
+  }
+
+  public static boolean(val: boolean): LLSD {
+    return new LLSD(Boolean(val), LLSDType.Boolean);
+  }
+
+  public static integer(val: number | bigint): LLSD {
+    return new LLSD(
+      typeof val === "bigint" ? val : Math.floor(val),
+      LLSDType.Integer,
+    );
+  }
+
+  public static real(val: number): LLSD {
+    return new LLSD(Number(val), LLSDType.Real);
+  }
+
+  public static string(val: string): LLSD {
+    return new LLSD(String(val), LLSDType.String);
+  }
+
+  public static uuid(val: LLUUID | string): LLSD {
+    const uuidObj = typeof val === "string" ? new LLUUID(val) : val;
+    return new LLSD(uuidObj, LLSDType.UUID);
+  }
+
+  public static date(val: LLDate | Date | string | number): LLSD {
+    const dateObj = val instanceof LLDate ? val : new LLDate(val);
+    return new LLSD(dateObj, LLSDType.Date);
+  }
+
+  public static uri(val: LLURI | string): LLSD {
+    const uriObj = typeof val === "string" ? new LLURI(val) : val;
+    return new LLSD(uriObj, LLSDType.URI);
+  }
+
+  public static binary(val: LLSDBinary | Uint8Array | number[]): LLSD {
+    const binObj =
+      val instanceof LLSDBinary
+        ? val.bytes
+        : val instanceof Uint8Array
+          ? val
+          : new Uint8Array(val);
+    return new LLSD(binObj, LLSDType.Binary);
+  }
+
+  public static map(entries?: Record<string, LLSD> | Map<string, LLSD>): LLSD {
+    const mapObj = new Map<string, LLSD>();
+    if (entries) {
+      if (entries instanceof Map) {
+        entries.forEach((v, k) =>
+          mapObj.set(k, v instanceof LLSD ? v : new LLSD(v)),
+        );
+      } else {
+        for (const [k, v] of Object.entries(entries)) {
+          mapObj.set(k, v instanceof LLSD ? v : new LLSD(v));
         }
+      }
     }
+    return new LLSD(mapObj, LLSDType.Map);
+  }
 
-    public static fromJSObject(obj: any): LLSDValue {
-        if (obj === null || obj === undefined) return LLSDValue.undefined;
-        if (obj instanceof LLSDValue) return obj;
-        if (typeof obj === 'boolean') return LLSDValue.boolean(obj);
-        if (typeof obj === 'number') return Number.isInteger(obj) ? LLSDValue.integer(obj) : LLSDValue.real(obj);
-        if (typeof obj === 'bigint') return LLSDValue.integer(obj);
-        if (typeof obj === 'string') return LLSDValue.string(obj);
-        if (obj instanceof LLUUID) return LLSDValue.uuid(obj);
-        if (obj instanceof LLDate) return LLSDValue.date(obj);
-        if (obj instanceof LLURI) return LLSDValue.uri(obj);
-        if (obj instanceof LLSDBinary || obj instanceof Uint8Array) return LLSDValue.binary(obj);
-        if (Array.isArray(obj)) return LLSDValue.array(obj.map(item => LLSDValue.fromJSObject(item)));
-        if (obj instanceof Map) {
-            const mapObj = new Map<string, LLSDValue>();
-            for (const [k, v] of obj.entries()) {
-                mapObj.set(String(k), LLSDValue.fromJSObject(v));
-            }
-            return new LLSDValue(mapObj, LLSDType.MAP);
-        }
-        if (typeof obj === 'object') {
-            const mapObj = new Map<string, LLSDValue>();
-            for (const [k, v] of Object.entries(obj)) {
-                mapObj.set(k, LLSDValue.fromJSObject(v));
-            }
-            return new LLSDValue(mapObj, LLSDType.MAP);
-        }
-        return LLSDValue.undefined;
-    }
+  public static array(items?: LLSD[]): LLSD {
+    return new LLSD(items ? [...items] : [], LLSDType.Array);
+  }
 
-    public static staticUndefined(): LLSDValue {
-        return LLSDValue.undefined;
-    }
+  public get isUndefined(): boolean {
+    return this.type === LLSDType.Undefined;
+  }
+  public get isDefined(): boolean {
+    return !this.isUndefined;
+  }
 
-    public static boolean(val: boolean): LLSDValue {
-        return new LLSDValue(Boolean(val), LLSDType.BOOLEAN);
-    }
+  public asBoolean(): boolean {
+    if (this.type === LLSDType.Boolean) return this.value;
+    if (this.type === LLSDType.Integer)
+      return this.value !== 0 && this.value !== 0n;
+    if (this.type === LLSDType.Real) return this.value !== 0;
+    if (this.type === LLSDType.String) return this.value.length > 0;
+    return false;
+  }
 
-    public static integer(val: number | bigint): LLSDValue {
-        return new LLSDValue(typeof val === 'bigint' ? val : Math.floor(val), LLSDType.INTEGER);
-    }
+  public asInteger(): number {
+    return Number(this.asBigInt());
+  }
 
-    public static real(val: number): LLSDValue {
-        return new LLSDValue(Number(val), LLSDType.REAL);
-    }
-
-    public static string(val: string): LLSDValue {
-        return new LLSDValue(String(val), LLSDType.STRING);
-    }
-
-    public static uuid(val: LLUUID | string): LLSDValue {
-        const uuidObj = typeof val === 'string' ? new LLUUID(val) : val;
-        return new LLSDValue(uuidObj, LLSDType.UUID);
-    }
-
-    public static date(val: LLDate | Date | string | number): LLSDValue {
-        const dateObj = val instanceof LLDate ? val : new LLDate(val);
-        return new LLSDValue(dateObj, LLSDType.DATE);
-    }
-
-    public static uri(val: LLURI | string): LLSDValue {
-        const uriObj = typeof val === 'string' ? new LLURI(val) : val;
-        return new LLSDValue(uriObj, LLSDType.URI);
-    }
-
-    public static binary(val: LLSDBinary | Uint8Array | number[]): LLSDValue {
-        const binObj = val instanceof LLSDBinary ? val : new LLSDBinary(val);
-        return new LLSDValue(binObj, LLSDType.BINARY);
-    }
-
-    public static map(entries?: Record<string, LLSDValue> | Map<string, LLSDValue>): LLSDValue {
-        const mapObj = new Map<string, LLSDValue>();
-        if (entries) {
-            if (entries instanceof Map) {
-                entries.forEach((v, k) => mapObj.set(k, v));
-            } else {
-                for (const [k, v] of Object.entries(entries)) {
-                    mapObj.set(k, v);
-                }
-            }
-        }
-        return new LLSDValue(mapObj, LLSDType.MAP);
-    }
-
-    public static array(items?: LLSDValue[]): LLSDValue {
-        return new LLSDValue(items ? [...items] : [], LLSDType.ARRAY);
-    }
-
-    public static emptyMap(): LLSDValue {
-        return LLSDValue.map();
-    }
-
-    public static emptyArray(): LLSDValue {
-        return LLSDValue.array();
-    }
-
-    public isUndefined(): boolean {
-        return this.type === LLSDType.UNDEFINED;
-    }
-
-    public isDefined(): boolean {
-        return !this.isUndefined();
-    }
-
-    public asBoolean(): boolean {
-        if (this.type === LLSDType.BOOLEAN) return this.value as boolean;
-        if (this.type === LLSDType.INTEGER) return typeof this.value === 'bigint' ? this.value !== 0n : this.value !== 0;
-        if (this.type === LLSDType.REAL) return this.value !== 0;
-        if (this.type === LLSDType.STRING) {
-            const lower = (this.value as string).trim().toLowerCase();
-            return lower === 'true' || lower === '1' || lower === 't';
-        }
-        return false;
-    }
-
-    public asInteger(): number {
-        return Number(this.asBigInt());
-    }
-
-    public asBigInt(): bigint {
-        if (this.type === LLSDType.INTEGER) return BigInt(this.value);
-        if (this.type === LLSDType.BOOLEAN) return this.value ? 1n : 0n;
-        if (this.type === LLSDType.REAL) return BigInt(Math.trunc(this.value));
-        if (this.type === LLSDType.STRING) {
-            try { return BigInt(this.value); } catch { return 0n; }
-        }
+  public asBigInt(): bigint {
+    if (this.type === LLSDType.Integer) return BigInt(this.value);
+    if (this.type === LLSDType.Boolean) return this.value ? 1n : 0n;
+    if (this.type === LLSDType.Real) return BigInt(Math.trunc(this.value));
+    if (this.type === LLSDType.String) {
+      try {
+        return BigInt(this.value);
+      } catch {
         return 0n;
+      }
     }
+    return 0n;
+  }
 
-    public asReal(): number {
-        if (this.type === LLSDType.REAL || this.type === LLSDType.INTEGER) return Number(this.value);
-        if (this.type === LLSDType.BOOLEAN) return this.value ? 1 : 0;
-        if (this.type === LLSDType.STRING) {
-            const parsed = parseFloat(this.value);
-            return isNaN(parsed) ? 0 : parsed;
-        }
-        return 0;
+  public asReal(): number {
+    if (this.type === LLSDType.Real || this.type === LLSDType.Integer)
+      return Number(this.value);
+    if (this.type === LLSDType.Boolean) return this.value ? 1 : 0;
+    if (this.type === LLSDType.String) {
+      const parsed = parseFloat(this.value);
+      return isNaN(parsed) ? 0 : parsed;
     }
+    return 0;
+  }
 
-    public asString(): string {
-        if (this.type === LLSDType.STRING) return this.value as string;
-        if (this.type === LLSDType.UUID) return (this.value as LLUUID).toString();
-        if (this.type === LLSDType.URI) return (this.value as LLURI).toString();
-        if (this.type === LLSDType.DATE) return (this.value as LLDate).toISOString();
-        if (this.type === LLSDType.BINARY) return (this.value as LLSDBinary).toBase64();
-        if (this.type === LLSDType.BOOLEAN) return this.value ? 'true' : 'false';
-        if (this.type === LLSDType.INTEGER || this.type === LLSDType.REAL) return String(this.value);
-        if (this.type === LLSDType.UNDEFINED) return '';
-        return JSON.stringify(this.value);
-    }
+  public asString(): string {
+    if (this.type === LLSDType.String) return this.value;
+    if (this.type === LLSDType.Boolean) return this.value ? "true" : "false";
+    if (this.type === LLSDType.Integer || this.type === LLSDType.Real)
+      return String(this.value);
+    if (this.type === LLSDType.UUID) return this.value.toString();
+    if (this.type === LLSDType.Date) return this.value.toISOString();
+    if (this.type === LLSDType.URI) return this.value.asString();
+    if (this.type === LLSDType.Binary)
+      return Buffer.from(this.value as Uint8Array).toString("base64");
+    return "";
+  }
 
-    public asUUID(): LLUUID {
-        if (this.type === LLSDType.UUID) return this.value as LLUUID;
-        if (this.type === LLSDType.STRING) return new LLUUID(this.value as string);
-        return LLUUID.NULL;
-    }
+  public asUUID(): LLUUID {
+    if (this.type === LLSDType.UUID) return this.value;
+    if (this.type === LLSDType.String) return new LLUUID(this.value);
+    return LLUUID.nullUuid;
+  }
 
-    public asDate(): LLDate {
-        if (this.type === LLSDType.DATE) return this.value as LLDate;
-        if (this.type === LLSDType.STRING || this.type === LLSDType.REAL || this.type === LLSDType.INTEGER) {
-            return new LLDate(this.value);
-        }
-        return LLDate.nullDate;
+  public asDate(): LLDate {
+    if (this.type === LLSDType.Date) return this.value;
+    if (
+      this.type === LLSDType.String ||
+      this.type === LLSDType.Real ||
+      this.type === LLSDType.Integer
+    ) {
+      return new LLDate(
+        typeof this.value === "bigint" ? Number(this.value) : this.value,
+      );
     }
+    return LLDate.nullDate;
+  }
 
-    public asURI(): LLURI {
-        if (this.type === LLSDType.URI) return this.value as LLURI;
-        if (this.type === LLSDType.STRING) return new LLURI(this.value as string);
-        return new LLURI('');
-    }
+  public asURI(): LLURI {
+    if (this.type === LLSDType.URI) return this.value;
+    if (this.type === LLSDType.String) return new LLURI(this.value);
+    return new LLURI("");
+  }
 
-    public asBinary(): LLSDBinary {
-        if (this.type === LLSDType.BINARY) return this.value as LLSDBinary;
-        if (this.type === LLSDType.STRING) return LLSDBinary.fromBase64(this.value as string);
-        return new LLSDBinary(new Uint8Array(0));
-    }
+  public asBinary(): Uint8Array {
+    if (this.type === LLSDType.Binary) return this.value;
+    if (this.type === LLSDType.String)
+      return LLSDBinary.fromBase64(this.value).bytes;
+    return new Uint8Array(0);
+  }
 
-    public get(keyOrIndex: string | number): LLSDValue {
-        if (this.type === LLSDType.MAP && typeof keyOrIndex === 'string') {
-            const mapObj = this.value as Map<string, LLSDValue>;
-            return mapObj.get(keyOrIndex) || LLSDValue.undefined;
-        }
-        if (this.type === LLSDType.ARRAY && typeof keyOrIndex === 'number') {
-            const arr = this.value as LLSDValue[];
-            if (keyOrIndex >= 0 && keyOrIndex < arr.length) return arr[keyOrIndex];
-        }
-        return LLSDValue.undefined;
-    }
+  public asMap(): Map<string, LLSD> {
+    if (this.type === LLSDType.Map) return this.value as Map<string, LLSD>;
+    return new Map<string, LLSD>();
+  }
 
-    public getAt(index: number): LLSDValue {
-        return this.get(index);
-    }
+  public asArray(): LLSD[] {
+    if (this.type === LLSDType.Array) return this.value as LLSD[];
+    return [];
+  }
 
-    public set(keyOrIndex: string | number, val: LLSDValue): void {
-        if (this.type === LLSDType.MAP && typeof keyOrIndex === 'string') {
-            (this.value as Map<string, LLSDValue>).set(keyOrIndex, val);
-        } else if (this.type === LLSDType.ARRAY && typeof keyOrIndex === 'number') {
-            const arr = this.value as LLSDValue[];
-            while (arr.length <= keyOrIndex) arr.push(LLSDValue.undefined);
-            arr[keyOrIndex] = val;
-        }
+  public get size(): number {
+    if (this.type === LLSDType.Map)
+      return (this.value as Map<string, LLSD>).size;
+    if (this.type === LLSDType.Array) return (this.value as LLSD[]).length;
+    return 0;
+  }
+  public get(keyOrIndex: string | number): LLSD {
+    if (this.type === LLSDType.Map && typeof keyOrIndex === "string") {
+      return (
+        (this.value as Map<string, LLSD>).get(keyOrIndex) || LLSD.undefined
+      );
     }
+    if (this.type === LLSDType.Array && typeof keyOrIndex === "number") {
+      const arr = this.value as LLSD[];
+      if (keyOrIndex >= 0 && keyOrIndex < arr.length) return arr[keyOrIndex];
+    }
+    return LLSD.undefined;
+  }
 
-    public get asMap(): Map<string, LLSDValue> {
-        if (this.type === LLSDType.MAP) return this.value as Map<string, LLSDValue>;
-        return new Map();
-    }
+  public getAt(index: number): LLSD {
+    return this.get(index);
+  }
 
-    public get asArray(): LLSDValue[] {
-        if (this.type === LLSDType.ARRAY) return this.value as LLSDValue[];
-        return [];
+  public set(keyOrIndex: string | number, val: LLSD): void {
+    if (this.type === LLSDType.Map && typeof keyOrIndex === "string") {
+      (this.value as Map<string, LLSD>).set(keyOrIndex, val);
+    } else if (this.type === LLSDType.Array && typeof keyOrIndex === "number") {
+      const arr = this.value as LLSD[];
+      while (arr.length <= keyOrIndex) arr.push(LLSD.undefined);
+      arr[keyOrIndex] = val;
     }
+  }
+
+  public static emptyMap(): LLSD {
+    return new LLSD(new Map<string, LLSD>());
+  }
+
+  public static emptyArray(): LLSD {
+    return new LLSD([]);
+  }
+
+  public getContent(): any {
+    switch (this.type) {
+      case LLSDType.Undefined:
+        return null;
+      case LLSDType.Boolean:
+        return this.asBoolean();
+      case LLSDType.Integer:
+        return this.asInteger();
+      case LLSDType.Real:
+        return this.asReal();
+      case LLSDType.String:
+        return this.asString();
+      case LLSDType.UUID:
+        return this.asUUID().toString();
+      case LLSDType.Date:
+        return this.asDate().date;
+      case LLSDType.URI:
+        return new URL(this.asURI().toString());
+      case LLSDType.Binary:
+        return this.asBinary();
+      case LLSDType.Map: {
+        const res: Record<string, any> = {};
+        this.asMap().forEach((v, k) => {
+          res[k] = v.getContent();
+        });
+        return res;
+      }
+      case LLSDType.Array:
+        return this.asArray().map((item) => item.getContent());
+      default:
+        return null;
+    }
+  }
 }
 
-export { LLSDValue as LLSD };
+export { LLSD as LLSDValue };
+export type LLSDMap = { [key: string]: any };
+export type LLSDArray = any[];
+export { LLSDBinary as LLBinary };
+
+export const DEFAULT_FOCUS_RING_STYLE =
+  "outline: 2px solid #005fcc; outline-offset: 2px;";
+export const FOCUS_VISIBLE_CSS_RULE =
+  '*:focus-visible, div:focus-visible, canvas:focus-visible, [tabindex="0"]:focus-visible { outline: 2px solid #005fcc; outline-offset: 2px; }';
+
+export interface KeyboardEventLike {
+  key?: string;
+  keyCode?: number;
+  preventDefault?: () => void;
+  [key: string]: any;
+}
+
+export interface UIComponentOptions {
+  onClick?: (evt?: any) => void;
+  label?: string;
+  role?: string;
+  focusRingColor?: string;
+}
+
+export function sanitizeCSSFocusRules(
+  css: string,
+  focusRingColor: string = "#005fcc",
+): string {
+  const replacement = `outline: 2px solid ${focusRingColor}; outline-offset: 2px;`;
+  let sanitized = css.replace(
+    /outline\s*:\s*(none|0)(\s*!important)?\s*;?/gi,
+    replacement,
+  );
+  if (!sanitized.includes(":focus-visible")) {
+    sanitized += `\n${FOCUS_VISIBLE_CSS_RULE}`;
+  }
+  return sanitized;
+}
+
+export function applyFocusRingStyle(
+  element: any,
+  focusRingColor: string = "#005fcc",
+): void {
+  if (!element) return;
+  if (element.style) {
+    element.style.outline = `2px solid ${focusRingColor}`;
+    element.style.outlineOffset = "2px";
+  }
+}
+
+export function bindKeyboardHandlers(
+  element: any,
+  onClick: (evt?: any) => void,
+  options: UIComponentOptions = {},
+): () => void {
+  if (!element) return () => {};
+
+  if (typeof element.setAttribute === "function") {
+    element.setAttribute("tabindex", "0");
+  }
+  element.tabIndex = 0;
+
+  if (options.role && typeof element.setAttribute === "function") {
+    element.setAttribute("role", options.role);
+  }
+
+  if (options.label && typeof element.setAttribute === "function") {
+    element.setAttribute("aria-label", options.label);
+  }
+
+  applyFocusRingStyle(element, options.focusRingColor);
+
+  const handleKeyDown = (evt: KeyboardEventLike) => {
+    const key =
+      evt.key || (evt.keyCode === 13 ? "Enter" : evt.keyCode === 32 ? " " : "");
+    if (
+      key === " " ||
+      key === "Space" ||
+      key === "Spacebar" ||
+      evt.keyCode === 32
+    ) {
+      if (typeof evt.preventDefault === "function") {
+        evt.preventDefault();
+      }
+      onClick(evt);
+    } else if (key === "Enter" || evt.keyCode === 13) {
+      onClick(evt);
+    }
+  };
+
+  if (typeof element.addEventListener === "function") {
+    element.addEventListener("click", onClick);
+    element.addEventListener("keydown", handleKeyDown);
+  }
+
+  return () => {
+    if (typeof element.removeEventListener === "function") {
+      element.removeEventListener("click", onClick);
+      element.removeEventListener("keydown", handleKeyDown);
+    }
+  };
+}
+
+export class UIComponent {
+  public element: any;
+  private onClickCallback?: (evt?: any) => void;
+  private unbindFn: () => void = () => {};
+
+  constructor(element: any, options: UIComponentOptions = {}) {
+    this.element = element;
+    this.onClickCallback = options.onClick;
+    this.init(options);
+  }
+
+  private init(options: UIComponentOptions): void {
+    if (!this.element) return;
+    this.unbindFn = bindKeyboardHandlers(
+      this.element,
+      (evt) => {
+        if (this.onClickCallback) {
+          this.onClickCallback(evt);
+        }
+      },
+      options,
+    );
+  }
+
+  public setOnClick(callback: (evt?: any) => void): void {
+    this.onClickCallback = callback;
+  }
+
+  public activate(evt?: any): void {
+    if (this.onClickCallback) {
+      this.onClickCallback(evt);
+    }
+  }
+
+  public destroy(): void {
+    this.unbindFn();
+  }
+}

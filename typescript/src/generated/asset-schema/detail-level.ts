@@ -5,5 +5,5 @@ export enum DetailLevel {
   HIGH = 1,
   MEDIUM = 2,
   LOW = 3,
-  LOWEST = 4
+  LOWEST = 4,
 }

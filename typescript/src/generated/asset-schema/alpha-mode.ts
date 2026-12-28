@@ -3,5 +3,5 @@
 export enum AlphaMode {
   OPAQUE = 0,
   MASK = 1,
-  BLEND = 2
+  BLEND = 2,
 }
