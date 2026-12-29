@@ -80,7 +80,7 @@ impl PacketCodec {
         if header.flags.acks && !buffer.is_empty() {
             let ack_count = buffer[buffer.len() - 1] as usize;
             let ack_start = buffer.len().saturating_sub(1 + ack_count * 4);
-            if ack_start >= offset && buffer.len() >= ack_start + ack_count * 4 + 1 {
+            if ack_start >= offset && buffer.len() > ack_start + ack_count * 4 {
                 for i in 0..ack_count {
                     let pos = ack_start + i * 4;
                     let ack_seq = u32::from_be_bytes(buffer[pos..pos + 4].try_into().unwrap());

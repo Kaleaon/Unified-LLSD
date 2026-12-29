@@ -37,3 +37,9 @@ impl CapabilityClient {
         events
     }
 }
+
+impl Default for CapabilityClient {
+    fn default() -> Self {
+        Self::new()
+    }
+}

@@ -2,7 +2,7 @@
 
 namespace llsd {
 
-PacketHeader PacketCodec::decode_header(const std::vector<uint8_t>& buffer, size_t& header_length) {
+PacketHeader PacketCodec::decode_header(const std::vector<uint8_t> &buffer, size_t &header_length) {
     if (buffer.size() < 6) {
         throw std::invalid_argument("Buffer too small for packet header.");
     }
@@ -10,10 +10,9 @@ PacketHeader PacketCodec::decode_header(const std::vector<uint8_t>& buffer, size
     PacketHeader header{};
     header.flags = buffer[0];
 
-    header.sequence_number = (static_cast<uint32_t>(buffer[1]) << 24) |
-                             (static_cast<uint32_t>(buffer[2]) << 16) |
-                             (static_cast<uint32_t>(buffer[3]) << 8)  |
-                              static_cast<uint32_t>(buffer[4]);
+    header.sequence_number =
+        (static_cast<uint32_t>(buffer[1]) << 24) | (static_cast<uint32_t>(buffer[2]) << 16) |
+        (static_cast<uint32_t>(buffer[3]) << 8) | static_cast<uint32_t>(buffer[4]);
 
     header.extra_bytes = buffer[5];
     size_t offset = 6 + static_cast<size_t>(header.extra_bytes);
@@ -30,8 +29,8 @@ PacketHeader PacketCodec::decode_header(const std::vector<uint8_t>& buffer, size
         } else if (offset + 3 < buffer.size()) {
             header.message_id = (static_cast<uint32_t>(buffer[offset]) << 24) |
                                 (static_cast<uint32_t>(buffer[offset + 1]) << 16) |
-                                (static_cast<uint32_t>(buffer[offset + 2]) << 8)  |
-                                 static_cast<uint32_t>(buffer[offset + 3]);
+                                (static_cast<uint32_t>(buffer[offset + 2]) << 8) |
+                                static_cast<uint32_t>(buffer[offset + 3]);
             offset += 4;
         }
     }
@@ -46,8 +45,8 @@ PacketHeader PacketCodec::decode_header(const std::vector<uint8_t>& buffer, size
                     size_t pos = ack_start + i * 4;
                     uint32_t ack_seq = (static_cast<uint32_t>(buffer[pos]) << 24) |
                                        (static_cast<uint32_t>(buffer[pos + 1]) << 16) |
-                                       (static_cast<uint32_t>(buffer[pos + 2]) << 8)  |
-                                        static_cast<uint32_t>(buffer[pos + 3]);
+                                       (static_cast<uint32_t>(buffer[pos + 2]) << 8) |
+                                       static_cast<uint32_t>(buffer[pos + 3]);
                     header.acks.push_back(ack_seq);
                 }
             }
@@ -58,7 +57,7 @@ PacketHeader PacketCodec::decode_header(const std::vector<uint8_t>& buffer, size
     return header;
 }
 
-std::vector<uint8_t> PacketCodec::zero_decode(const std::vector<uint8_t>& src, size_t header_len) {
+std::vector<uint8_t> PacketCodec::zero_decode(const std::vector<uint8_t> &src, size_t header_len) {
     if (src.size() <= header_len) {
         return src;
     }
@@ -85,7 +84,7 @@ std::vector<uint8_t> PacketCodec::zero_decode(const std::vector<uint8_t>& src, s
     return dst;
 }
 
-std::vector<uint8_t> PacketCodec::zero_encode(const std::vector<uint8_t>& body) {
+std::vector<uint8_t> PacketCodec::zero_encode(const std::vector<uint8_t> &body) {
     std::vector<uint8_t> dst;
     dst.reserve(body.size());
 
@@ -139,7 +138,8 @@ bool CircuitManager::process_inbound_packet(uint32_t sequence_number, bool relia
     return true;
 }
 
-void CircuitManager::track_outgoing_packet(uint32_t sequence_number, const std::vector<uint8_t>& packet_data) {
+void CircuitManager::track_outgoing_packet(uint32_t sequence_number,
+                                           const std::vector<uint8_t> &packet_data) {
     std::lock_guard<std::mutex> lock(mutex_);
     UnackedPacket packet{};
     packet.sequence_number = sequence_number;
@@ -149,7 +149,7 @@ void CircuitManager::track_outgoing_packet(uint32_t sequence_number, const std::
     unacked_packets_[sequence_number] = packet;
 }
 
-void CircuitManager::process_acks(const std::vector<uint32_t>& acks) {
+void CircuitManager::process_acks(const std::vector<uint32_t> &acks) {
     std::lock_guard<std::mutex> lock(mutex_);
     for (uint32_t ack : acks) {
         unacked_packets_.erase(ack);
@@ -166,14 +166,15 @@ std::vector<uint32_t> CircuitManager::get_pending_acks(size_t max_count) {
     return result;
 }
 
-std::vector<UnackedPacket> CircuitManager::get_packets_to_resend(std::chrono::milliseconds timeout, int max_retries) {
+std::vector<UnackedPacket> CircuitManager::get_packets_to_resend(std::chrono::milliseconds timeout,
+                                                                 int max_retries) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto now = std::chrono::steady_clock::now();
     std::vector<UnackedPacket> resend_list;
     std::vector<uint32_t> timed_out_keys;
 
-    for (auto& pair : unacked_packets_) {
-        auto& packet = pair.second;
+    for (auto &pair : unacked_packets_) {
+        auto &packet = pair.second;
         if (now - packet.sent_time > timeout) {
             if (packet.retries >= max_retries) {
                 timed_out_keys.push_back(pair.first);
@@ -192,17 +193,18 @@ std::vector<UnackedPacket> CircuitManager::get_packets_to_resend(std::chrono::mi
     return resend_list;
 }
 
-std::string CapabilityClient::format_capability_request(const LLSD& payload) {
+std::string CapabilityClient::format_capability_request(const LLSD &payload) {
     return LLSDSerialize::toXML(payload, true);
 }
 
-std::vector<EventQueueEvent> CapabilityClient::parse_event_queue_response(const LLSD& response_llsd) {
+std::vector<EventQueueEvent>
+CapabilityClient::parse_event_queue_response(const LLSD &response_llsd) {
     std::vector<EventQueueEvent> events;
     if (response_llsd.isMap() && response_llsd.has("events")) {
-        const auto& events_array = response_llsd["events"];
+        const auto &events_array = response_llsd["events"];
         if (events_array.isArray()) {
             for (size_t i = 0; i < events_array.size(); ++i) {
-                const auto& evt_item = events_array[i];
+                const auto &evt_item = events_array[i];
                 if (evt_item.isMap()) {
                     EventQueueEvent evt{};
                     if (evt_item.has("message")) {
