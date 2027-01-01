@@ -4,8 +4,9 @@ use super::uuid::LlUuid;
 use super::date::LlDate;
 use super::uri::LlUri;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub enum Llsd {
+    #[default]
     Undefined,
     Boolean(bool),
     Integer(i64), // 64-bit integer support
@@ -46,7 +47,8 @@ impl Llsd {
 
     pub fn as_i64(&self) -> i64 {
         match self {
-            Llsd::Boolean(b) => if *b { 1 } else { 0 },
+            Llsd::Boolean(true) => 1,
+            Llsd::Boolean(false) => 0,
             Llsd::Integer(i) => *i,
             Llsd::Real(r) => *r as i64,
             Llsd::String(s) => s.parse().unwrap_or(0),
@@ -60,7 +62,8 @@ impl Llsd {
 
     pub fn as_f64(&self) -> f64 {
         match self {
-            Llsd::Boolean(b) => if *b { 1.0 } else { 0.0 },
+            Llsd::Boolean(true) => 1.0,
+            Llsd::Boolean(false) => 0.0,
             Llsd::Integer(i) => *i as f64,
             Llsd::Real(r) => *r,
             Llsd::String(s) => match s.to_lowercase().as_str() {
@@ -159,12 +162,6 @@ impl Llsd {
     }
 }
 
-impl Default for Llsd {
-    fn default() -> Self {
-        Llsd::Undefined
-    }
-}
-
 impl<'a> Index<&'a str> for Llsd {
     type Output = Llsd;
     fn index(&self, key: &'a str) -> &Self::Output {
@@ -210,42 +207,219 @@ pub fn base64_encode(data: &[u8]) -> String {
     result
 }
 
-pub fn base64_decode(s: &str) -> Vec<u8> {
-    let clean: String = s.chars().filter(|c| !c.is_whitespace() && *c != '=').collect();
-    let mut bytes = Vec::new();
-    let chars: Vec<char> = clean.chars().collect();
+pub const DECODE_TABLE: [i8; 256] = {
+    let mut table = [-3i8; 256];
 
-    fn val(c: char) -> u32 {
-        match c {
-            'A'..='Z' => c as u32 - 'A' as u32,
-            'a'..='z' => c as u32 - 'a' as u32 + 26,
-            '0'..='9' => c as u32 - '0' as u32 + 52,
-            '+' => 62,
-            '/' => 63,
-            _ => 0,
-        }
+    // Whitespace sentinels
+    table[b' ' as usize] = -1;
+    table[b'\t' as usize] = -1;
+    table[b'\r' as usize] = -1;
+    table[b'\n' as usize] = -1;
+
+    // Padding sentinel
+    table[b'=' as usize] = -2;
+
+    // Base64 6-bit values
+    let mut i = 0;
+    while i < 26 {
+        table[(b'A' + i) as usize] = i as i8;
+        i += 1;
     }
 
     let mut i = 0;
-    while i < chars.len() {
-        let c0 = val(chars[i]);
-        let c1 = if i + 1 < chars.len() { val(chars[i + 1]) } else { 0 };
-        let c2 = if i + 2 < chars.len() { val(chars[i + 2]) } else { 0 };
-        let c3 = if i + 3 < chars.len() { val(chars[i + 3]) } else { 0 };
-
-        let triple = (c0 << 18) | (c1 << 12) | (c2 << 6) | c3;
-
-        if i + 1 < chars.len() {
-            bytes.push(((triple >> 16) & 255) as u8);
-        }
-        if i + 2 < chars.len() {
-            bytes.push(((triple >> 8) & 255) as u8);
-        }
-        if i + 3 < chars.len() {
-            bytes.push((triple & 255) as u8);
-        }
-
-        i += 4;
+    while i < 26 {
+        table[(b'a' + i) as usize] = (26 + i) as i8;
+        i += 1;
     }
+
+    let mut i = 0;
+    while i < 10 {
+        table[(b'0' + i) as usize] = (52 + i) as i8;
+        i += 1;
+    }
+
+    table[b'+' as usize] = 62;
+    table[b'/' as usize] = 63;
+
+    table
+};
+
+pub fn base64_decode(s: &str) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(s.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut count: usize = 0;
+
+    for &b in s.as_bytes() {
+        let val = DECODE_TABLE[b as usize];
+        if val >= 0 {
+            buf = (buf << 6) | (val as u32);
+            count += 1;
+            if count == 4 {
+                bytes.push(((buf >> 16) & 0xFF) as u8);
+                bytes.push(((buf >> 8) & 0xFF) as u8);
+                bytes.push((buf & 0xFF) as u8);
+                buf = 0;
+                count = 0;
+            }
+        }
+    }
+
+    match count {
+        3 => {
+            buf <<= 6;
+            bytes.push(((buf >> 16) & 0xFF) as u8);
+            bytes.push(((buf >> 8) & 0xFF) as u8);
+        }
+        2 => {
+            buf <<= 12;
+            bytes.push(((buf >> 16) & 0xFF) as u8);
+        }
+        _ => {}
+    }
+
     bytes
+}
+
+#[cfg(feature = "serde")]
+impl serde::Serialize for Llsd {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Llsd::Undefined => serializer.serialize_unit(),
+            Llsd::Boolean(b) => serializer.serialize_bool(*b),
+            Llsd::Integer(i) => serializer.serialize_i64(*i),
+            Llsd::Real(r) => {
+                if r.is_nan() || r.is_infinite() {
+                    serializer.serialize_unit()
+                } else {
+                    serializer.serialize_f64(*r)
+                }
+            }
+            Llsd::String(s) => serializer.serialize_str(s),
+            Llsd::Uuid(u) => serializer.serialize_str(&u.to_string()),
+            Llsd::Date(d) => serializer.serialize_str(&d.to_iso_string()),
+            Llsd::Uri(u) => serializer.serialize_str(u.as_str()),
+            Llsd::Binary(b) => serializer.serialize_str(&base64_encode(b)),
+            Llsd::Map(m) => {
+                use serde::ser::SerializeMap;
+                let mut map = serializer.serialize_map(Some(m.len()))?;
+                for (k, v) in m {
+                    map.serialize_entry(k, v)?;
+                }
+                map.end()
+            }
+            Llsd::Array(a) => {
+                use serde::ser::SerializeSeq;
+                let mut seq = serializer.serialize_seq(Some(a.len()))?;
+                for v in a {
+                    seq.serialize_element(v)?;
+                }
+                seq.end()
+            }
+        }
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for Llsd {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct LlsdVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for LlsdVisitor {
+            type Value = Llsd;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("any valid LLSD JSON value")
+            }
+
+            fn visit_unit<E>(self) -> Result<Llsd, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(Llsd::Undefined)
+            }
+
+            fn visit_none<E>(self) -> Result<Llsd, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(Llsd::Undefined)
+            }
+
+            fn visit_bool<E>(self, v: bool) -> Result<Llsd, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(Llsd::Boolean(v))
+            }
+
+            fn visit_i64<E>(self, v: i64) -> Result<Llsd, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(Llsd::Integer(v))
+            }
+
+            fn visit_u64<E>(self, v: u64) -> Result<Llsd, E>
+            where
+                E: serde::de::Error,
+            {
+                if v <= i64::MAX as u64 {
+                    Ok(Llsd::Integer(v as i64))
+                } else {
+                    Ok(Llsd::Real(v as f64))
+                }
+            }
+
+            fn visit_f64<E>(self, v: f64) -> Result<Llsd, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(Llsd::Real(v))
+            }
+
+            fn visit_str<E>(self, v: &str) -> Result<Llsd, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(Llsd::String(v.to_string()))
+            }
+
+            fn visit_string<E>(self, v: String) -> Result<Llsd, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(Llsd::String(v))
+            }
+
+            fn visit_map<M>(self, mut access: M) -> Result<Llsd, M::Error>
+            where
+                M: serde::de::MapAccess<'de>,
+            {
+                let mut map = BTreeMap::new();
+                while let Some((key, value)) = access.next_entry::<String, Llsd>()? {
+                    map.insert(key, value);
+                }
+                Ok(Llsd::Map(map))
+            }
+
+            fn visit_seq<A>(self, mut access: A) -> Result<Llsd, A::Error>
+            where
+                A: serde::de::SeqAccess<'de>,
+            {
+                let mut seq = Vec::new();
+                while let Some(element) = access.next_element::<Llsd>()? {
+                    seq.push(element);
+                }
+                Ok(Llsd::Array(seq))
+            }
+        }
+
+        deserializer.deserialize_any(LlsdVisitor)
+    }
 }
